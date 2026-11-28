@@ -20,6 +20,7 @@ import {
 export default function Send() {
   const navigate = useNavigate()
   const [templates, setTemplates] = useState([])
+  const [pendingTemplates, setPendingTemplates] = useState([])
   const [customers, setCustomers] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -36,8 +37,12 @@ export default function Send() {
       api.get('/customers', { params: { receivable: 1, per_page: 1000 } }),
     ])
       .then(([tRes, cRes]) => {
-        const tList = listOf(payloadOf(tRes)).filter((t) => t.status === 'active')
+        // Only Meta-approved templates can be sent; the rest are shown
+        // below as disabled with their approval status.
+        const all = listOf(payloadOf(tRes))
+        const tList = all.filter((t) => t.status === 'approved')
         setTemplates(tList)
+        setPendingTemplates(all.filter((t) => t.status !== 'approved'))
         if (tList[0]) setSelectedTemplate(tList[0])
         const cData = payloadOf(cRes)
         setCustomers(listOf(cData))
@@ -118,7 +123,10 @@ export default function Send() {
   if (templates.length === 0) {
     return (
       <Card>
-        <EmptyState title="لا توجد قوالب مفعّلة" subtitle="فعّل قالباً خدمياً من صفحة القوالب أولاً." />
+        <EmptyState
+          title="لا توجد قوالب معتمدة"
+          subtitle="القوالب المعتمدة من Meta فقط هي القابلة للإرسال. أضف قالباً من صفحة القوالب وأرسله إلى Meta للاعتماد أولاً."
+        />
       </Card>
     )
   }
@@ -165,6 +173,36 @@ export default function Send() {
               ))}
             </div>
           </Card>
+
+          {/* Templates waiting for Meta approval — visible but not selectable */}
+          {pendingTemplates.length > 0 && (
+            <Card>
+              <CardHeader title="قوالب في انتظار الاعتماد" subtitle="غير قابلة للإرسال حتى تعتمدها Meta" />
+              <ul className="divide-y divide-stone-50 p-2">
+                {pendingTemplates.map((t) => (
+                  <li key={t.id} className="flex items-center justify-between gap-3 px-3 py-2.5 opacity-70">
+                    <span>
+                      <span className="block font-bold text-stone-700">{t.name}</span>
+                      <span className="block text-xs text-stone-400" dir="ltr">
+                        {t.meta_template_name}
+                      </span>
+                    </span>
+                    <Badge
+                      color={
+                        t.status === 'pending' ? 'amber' : t.status === 'rejected' ? 'red' : 'stone'
+                      }
+                    >
+                      {t.status === 'pending'
+                        ? 'في انتظار الموافقة'
+                        : t.status === 'rejected'
+                          ? 'مرفوض'
+                          : 'مسودة'}
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
 
           {/* Step 2: variables */}
           {selectedTemplate && templateVariables.length > 0 && (

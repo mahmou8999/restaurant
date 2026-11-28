@@ -142,6 +142,68 @@ class MetaClient
         return $response->json() ?? [];
     }
 
+    /**
+     * Submit a template to Meta for approval. Returns Meta's response
+     * (includes the template `id`). Requires the
+     * `whatsapp_business_management` permission on the access token.
+     */
+    public function createTemplate(string $name, string $category, string $language, string $body): array
+    {
+        $wabaId = static::resolve('business_account_id');
+        if (! $wabaId) {
+            throw new RuntimeException('معرّف حساب واتساب للأعمال (Business Account ID) غير مضبوط. أدخله من صفحة الإعدادات أو في .env.');
+        }
+
+        preg_match_all('/\{\{(\d+)\}\}/', $body, $matches);
+        $count = count(array_unique($matches[1]));
+        $example = $count > 0
+            ? ['body_text' => [array_map(fn ($i) => 'مثال '.$i, range(1, $count))]]
+            : null;
+
+        $component = ['type' => 'BODY', 'text' => $body];
+        if ($example !== null) {
+            $component['example'] = $example;
+        }
+
+        $response = $this->request()->post($this->graphBase().'/'.$wabaId.'/message_templates', [
+            'name' => $name,
+            'category' => strtoupper($category),
+            'language' => $language,
+            'components' => [$component],
+        ]);
+        $this->throwIfFailed($response);
+
+        return $response->json() ?? [];
+    }
+
+    /** List the templates registered in Meta for this business account. */
+    public function getTemplates(): array
+    {
+        $wabaId = static::resolve('business_account_id');
+        if (! $wabaId) {
+            throw new RuntimeException('معرّف حساب واتساب للأعمال (Business Account ID) غير مضبوط. أدخله من صفحة الإعدادات أو في .env.');
+        }
+
+        $response = $this->request()->get(
+            $this->graphBase().'/'.$wabaId.'/message_templates?fields=name,category,language,status,rejected_reason'
+        );
+        $this->throwIfFailed($response);
+
+        return $response->json('data') ?? [];
+    }
+
+    /** Find one Meta template by its name, or null when it is not in Meta. */
+    public function getTemplateStatus(string $metaTemplateName): ?array
+    {
+        foreach ($this->getTemplates() as $template) {
+            if (($template['name'] ?? null) === $metaTemplateName) {
+                return $template;
+            }
+        }
+
+        return null;
+    }
+
     /** @param array<string, mixed> $payload @return array<string, mixed> */
     private function send(array $payload): array
     {

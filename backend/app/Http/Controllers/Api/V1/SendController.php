@@ -48,8 +48,16 @@ class SendController extends Controller
         ]);
 
         $template = MessageTemplate::findOrFail($data['template_id']);
-        if ($template->status !== 'active') {
-            return response()->json(['message' => 'القالب غير مفعّل.'], 422);
+        if ($template->status !== 'approved') {
+            $messages = [
+                'pending' => 'القالب غير معتمد بعد — في انتظار موافقة Meta.',
+                'draft' => 'القالب لم يُرسل إلى Meta بعد — أرسله للاعتماد أولاً.',
+                'rejected' => 'القالب مرفوض من Meta. راجع سبب الرفض وأعد إرساله.',
+            ];
+
+            return response()->json([
+                'message' => $messages[$template->status] ?? 'القالب غير معتمد من Meta.',
+            ], 422);
         }
 
         $recipients = $this->resolveRecipients($data);

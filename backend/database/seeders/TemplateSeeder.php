@@ -37,7 +37,7 @@ class TemplateSeeder extends Seeder
         foreach ($templates as $template) {
             MessageTemplate::updateOrCreate(
                 ['meta_template_name' => $template['meta_template_name']],
-                array_merge($template, ['language' => 'ar', 'category' => 'utility', 'status' => 'active'])
+                array_merge($template, ['language' => 'ar', 'category' => 'utility', 'status' => 'draft'])
             );
         }
     }

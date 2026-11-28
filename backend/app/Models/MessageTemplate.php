@@ -8,8 +8,15 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class MessageTemplate extends Model
 {
     protected $fillable = [
-        'name', 'meta_template_name', 'language', 'category', 'body', 'status',
+        'name', 'meta_template_name', 'meta_template_id', 'language', 'category', 'body',
+        'status', 'rejection_reason',
     ];
+
+    /** Only Meta-approved templates may be sent. */
+    public function isApproved(): bool
+    {
+        return $this->status === 'approved';
+    }
 
     /** Extract {{1}}, {{2}} ... placeholders from the body, in order. */
     public function variables(): array

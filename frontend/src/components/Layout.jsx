@@ -84,7 +84,7 @@ export default function Layout() {
           <Outlet />
         </div>
         <footer className="border-t border-stone-200/60 py-4 text-center text-xs text-stone-400">
-          وِصال — واتساب رسمي (Meta) · رسائل خدمية فقط · بدون خطر حظر
+          وِصال — واتساب رسمي (Meta) · رسائل خدمية فقط
         </footer>
       </main>
     </div>

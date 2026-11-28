@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\MessageTemplate;
+use App\Services\WhatsApp\MetaClient;
 use Illuminate\Http\Request;
+use RuntimeException;
 
 class TemplateController extends Controller
 {
@@ -29,32 +31,97 @@ class TemplateController extends Controller
         return response()->json($template);
     }
 
+    /**
+     * Create a template and submit it to Meta for approval.
+     * The local record is created with status `pending` (waiting for Meta).
+     * It is NOT usable for sending until Meta approves it. When Meta
+     * rejects the submission, nothing is saved and the error is returned.
+     */
     public function store(Request $request)
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255', 'unique:message_templates,name'],
-            'meta_template_name' => ['required', 'string', 'max:255', 'unique:message_templates,meta_template_name'],
+            'meta_template_name' => [
+                'required', 'string', 'max:255', 'unique:message_templates,meta_template_name',
+                'regex:/^[a-z0-9_]+$/',
+            ],
             'language' => ['nullable', 'string', 'max:5'],
-            'category' => ['nullable', 'string', 'in:utility,marketing,authentication'],
             'body' => ['required', 'string'],
-            'status' => ['nullable', 'string', 'in:active,draft'],
+        ], [
+            'meta_template_name.regex' => 'اسم قالب Meta يجب أن يحتوي أحرفاً إنجليزية صغيرة وأرقاماً وشرطة سفلية فقط.',
         ]);
         $data['language'] = $data['language'] ?? 'ar';
-        $data['category'] = $data['category'] ?? 'utility';
-        $data['status'] = $data['status'] ?? 'active';
+        // Utility only — this system never sends marketing templates.
+        $data['category'] = 'utility';
 
-        return response()->json(MessageTemplate::create($data), 201);
+        $result = $this->submitToMeta($data);
+        if ($result instanceof \Illuminate\Http\JsonResponse) {
+            return $result;
+        }
+
+        $template = MessageTemplate::create(array_merge($data, [
+            'status' => 'pending',
+            'meta_template_id' => $result['id'] ?? null,
+        ]));
+        $template->variable_count = $template->variableCount();
+        $template->variables = $template->variables();
+
+        return response()->json($template, 201);
+    }
+
+    /** Submit a draft/rejected template to Meta for approval. */
+    public function submit(MessageTemplate $template)
+    {
+        if (! in_array($template->status, ['draft', 'rejected'], true)) {
+            return response()->json(['message' => 'هذا القالب أُرسل إلى Meta من قبل.'], 422);
+        }
+
+        $result = $this->submitToMeta($template->only(['meta_template_name', 'category', 'language', 'body']));
+        if ($result instanceof \Illuminate\Http\JsonResponse) {
+            return $result;
+        }
+
+        $template->update([
+            'status' => 'pending',
+            'rejection_reason' => null,
+            'meta_template_id' => $result['id'] ?? $template->meta_template_id,
+        ]);
+
+        return response()->json($template);
+    }
+
+    /** Refresh this template's approval status from Meta. */
+    public function sync(MessageTemplate $template)
+    {
+        try {
+            $remote = (new MetaClient)->getTemplateStatus($template->meta_template_name);
+        } catch (RuntimeException $e) {
+            return response()->json(['message' => 'تعذّر الاتصال بـ Meta: '.$e->getMessage()], 422);
+        }
+
+        if ($remote === null) {
+            return response()->json(['message' => 'القالب غير موجود في Meta بعد — أرسله للاعتماد أولاً.'], 422);
+        }
+
+        $template->update($this->mapRemoteStatus($remote));
+
+        return response()->json($template);
     }
 
     public function update(Request $request, MessageTemplate $template)
     {
+        // Status and category are managed by the Meta approval flow, not here.
         $data = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:255', 'unique:message_templates,name,'.$template->id],
-            'meta_template_name' => ['sometimes', 'required', 'string', 'max:255', 'unique:message_templates,meta_template_name,'.$template->id],
+            'meta_template_name' => [
+                'sometimes', 'required', 'string', 'max:255',
+                'unique:message_templates,meta_template_name,'.$template->id,
+                'regex:/^[a-z0-9_]+$/',
+            ],
             'language' => ['nullable', 'string', 'max:5'],
-            'category' => ['nullable', 'string', 'in:utility,marketing,authentication'],
             'body' => ['sometimes', 'required', 'string'],
-            'status' => ['nullable', 'string', 'in:active,draft'],
+        ], [
+            'meta_template_name.regex' => 'اسم قالب Meta يجب أن يحتوي أحرفاً إنجليزية صغيرة وأرقاماً وشرطة سفلية فقط.',
         ]);
         $template->update($data);
 
@@ -69,5 +136,48 @@ class TemplateController extends Controller
         $template->delete();
 
         return response()->json(['message' => 'تم حذف القالب.']);
+    }
+
+    /**
+     * Submit template data to Meta. Returns Meta's response array on
+     * success, or a 422 JSON response (Arabic) on failure.
+     */
+    private function submitToMeta(array $data)
+    {
+        try {
+            return (new MetaClient)->createTemplate(
+                $data['meta_template_name'],
+                $data['category'] ?? 'utility',
+                $data['language'] ?? 'ar',
+                $data['body']
+            );
+        } catch (RuntimeException $e) {
+            return response()->json([
+                'message' => 'تعذّر إرسال القالب إلى Meta: '.$e->getMessage(),
+            ], 422);
+        }
+    }
+
+    /** Map a Meta template record to local status fields. */
+    private function mapRemoteStatus(array $remote): array
+    {
+        $status = strtolower((string) ($remote['status'] ?? ''));
+        $map = ['approved' => 'approved', 'rejected' => 'rejected', 'pending' => 'pending'];
+
+        if (! isset($map[$status])) {
+            return [];
+        }
+
+        $updates = ['status' => $map[$status]];
+        if ($map[$status] === 'rejected') {
+            $reason = $remote['rejected_reason'] ?? $remote['reason'] ?? null;
+            $updates['rejection_reason'] = is_string($reason)
+                ? $reason
+                : (is_array($reason) ? ($reason['description'] ?? json_encode($reason, JSON_UNESCAPED_UNICODE)) : null);
+        } else {
+            $updates['rejection_reason'] = null;
+        }
+
+        return $updates;
     }
 }

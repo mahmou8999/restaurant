@@ -76,7 +76,7 @@ export default function Login() {
           </form>
         </div>
         <p className="mt-4 text-center text-xs text-stone-400">
-          واتساب رسمي (Meta Cloud API) · لا يوجد خطر حظر من طريقة الإرسال
+          واتساب رسمي (Meta Cloud API)
         </p>
       </div>
     </div>

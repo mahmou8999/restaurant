@@ -30,6 +30,8 @@ Route::prefix('v1')->group(function () {
         Route::get('customers/{customer}/messages', [CustomerController::class, 'messages']);
 
         Route::apiResource('templates', TemplateController::class);
+        Route::post('templates/{template}/submit', [TemplateController::class, 'submit']);
+        Route::post('templates/{template}/sync', [TemplateController::class, 'sync']);
 
         Route::post('sends/preview', [SendController::class, 'preview']);
         Route::get('sends', [SendController::class, 'index']);

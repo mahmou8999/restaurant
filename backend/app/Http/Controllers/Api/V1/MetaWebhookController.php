@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
+use App\Models\MessageTemplate;
 use App\Models\WhatsappMessage;
 use App\Services\WhatsApp\MetaClient;
 use Illuminate\Http\Request;
@@ -40,6 +41,9 @@ class MetaWebhookController extends Controller
         foreach (data_get($request->all(), 'entry', []) as $entry) {
             foreach (data_get($entry, 'changes', []) as $change) {
                 $value = data_get($change, 'value', []);
+                if (data_get($change, 'field') === 'message_template_status_update') {
+                    $this->handleTemplateStatusUpdate($value);
+                }
                 foreach (data_get($value, 'messages', []) as $message) {
                     $this->handleIncoming($message);
                 }
@@ -50,6 +54,39 @@ class MetaWebhookController extends Controller
         }
 
         return response()->json(['ok' => true]);
+    }
+
+    /**
+     * Meta notifies when a template is approved or rejected:
+     * value = {event: approved|rejected|pending, message_template_name, ...}
+     */
+    private function handleTemplateStatusUpdate(array $value): void
+    {
+        $name = (string) ($value['message_template_name'] ?? '');
+        $event = strtolower((string) ($value['event'] ?? ''));
+        $map = ['approved' => 'approved', 'rejected' => 'rejected', 'pending' => 'pending'];
+        $status = $map[$event] ?? null;
+        if ($name === '' || $status === null) {
+            return;
+        }
+
+        $template = MessageTemplate::where('meta_template_name', $name)->first();
+        if (! $template) {
+            Log::info('Template status update for unknown template', ['template' => $name, 'event' => $event]);
+
+            return;
+        }
+
+        $reason = null;
+        if ($status === 'rejected') {
+            $raw = $value['reason'] ?? $value['rejected_reason'] ?? null;
+            $reason = is_string($raw)
+                ? $raw
+                : (is_array($raw) ? ($raw['description'] ?? json_encode($raw, JSON_UNESCAPED_UNICODE)) : null);
+        }
+
+        $template->update(['status' => $status, 'rejection_reason' => $reason]);
+        Log::info('Template status updated via webhook', ['template' => $name, 'status' => $status]);
     }
 
     private function handleIncoming(array $message): void

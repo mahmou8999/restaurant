@@ -84,8 +84,8 @@ export default function Dashboard() {
         <Card className="p-5">
           <h3 className="text-base font-bold text-stone-900">واتساب رسمي</h3>
           <p className="mt-1.5 text-sm leading-relaxed text-stone-500">
-            الرسائل تُرسل عبر Meta Cloud API الرسمي بقوالب خدمية معتمدة — لا يوجد حد يومي ولا خطر حظر
-            من طريقة الإرسال. يمكن إرسال رسائل لجميع العملاء في يوم واحد.
+            الرسائل تُرسل عبر Meta Cloud API الرسمي بقوالب خدمية معتمدة — لا يوجد حد يومي.
+            يمكن إرسال رسائل لجميع العملاء في يوم واحد.
           </p>
         </Card>
       </div>
