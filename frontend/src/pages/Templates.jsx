@@ -135,7 +135,7 @@ export default function Templates() {
       {showForm && (
         <Card className="mb-6 p-5">
           <h3 className="text-base font-bold text-stone-900">قالب خدمي جديد</h3>
-          <p className="mt-1 text-sm text-stone-500">
+          <p className="mt-1 text-sm text-stone-600">
             بعد الحفظ يُرسل القالب تلقائياً إلى Meta للاعتماد. استخدم المتغيرات {'{{1}}'} {'{{2}}'} ... داخل النص.
           </p>
           <form onSubmit={createTemplate} className="mt-4 space-y-4">
@@ -164,7 +164,7 @@ export default function Templates() {
                 placeholder="عرض اليوم: {{1}} — السعر {{2}} ريال. للطلب تواصل معنا."
                 className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
               />
-              <p className="mt-1 text-xs text-stone-400">
+              <p className="mt-1 text-sm text-stone-500">
                 الفئة: خدمية (Utility) — اللغة: العربية. لا يمكن إنشاء قوالب تسويقية من هذا النظام.
               </p>
             </div>
@@ -190,7 +190,7 @@ export default function Templates() {
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <h3 className="text-lg font-bold text-stone-900">{template.name}</h3>
-                    <p className="mt-0.5 text-xs text-stone-400" dir="ltr">
+                    <p className="mt-0.5 text-sm text-stone-500" dir="ltr">
                       {template.meta_template_name}
                     </p>
                   </div>
@@ -200,7 +200,7 @@ export default function Templates() {
                   </div>
                 </div>
 
-                <div className="mt-4 flex-1 rounded-xl bg-stone-50 px-4 py-3 text-sm leading-relaxed text-stone-700">
+                <div className="mt-4 flex-1 rounded-2xl bg-sand/70 px-4 py-3 text-sm leading-relaxed text-stone-700">
                   <span dangerouslySetInnerHTML={{ __html: highlightVariables(template.body) }} />
                 </div>
 
@@ -210,12 +210,12 @@ export default function Templates() {
                   </div>
                 )}
                 {template.status === 'pending' && (
-                  <p className="mt-3 text-xs leading-relaxed text-amber-700">
+                  <p className="mt-3 text-sm leading-relaxed text-amber-700">
                     القالب في انتظار موافقة Meta ولا يمكن استخدامه للإرسال حالياً.
                   </p>
                 )}
 
-                <div className="mt-3 flex items-center justify-between text-xs text-stone-500">
+                <div className="mt-3 flex items-center justify-between text-sm text-stone-600">
                   <span>
                     المتغيرات: {template.variables?.length ? template.variables.map((v) => `{{${v}}}`).join(' ، ') : 'لا يوجد'}
                   </span>
@@ -241,7 +241,7 @@ export default function Templates() {
                     <FiRefreshCw size={14} /> تحديث الحالة
                   </Button>
                   {!usable && (
-                    <span className="ms-auto self-center text-xs font-bold text-stone-400">غير قابل للإرسال</span>
+                    <span className="ms-auto self-center text-sm font-bold text-stone-500">غير قابل للإرسال</span>
                   )}
                 </div>
               </Card>

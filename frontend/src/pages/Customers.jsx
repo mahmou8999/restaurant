@@ -203,7 +203,7 @@ export default function Customers() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-stone-100 text-right text-xs text-stone-400">
+                <tr className="border-b border-stone-100 text-right text-xs text-stone-500">
                   <th className="px-5 py-3 font-bold">الاسم</th>
                   <th className="px-5 py-3 font-bold">الجوال</th>
                   <th className="px-5 py-3 font-bold">المدينة</th>
@@ -243,7 +243,7 @@ export default function Customers() {
           </div>
         )}
         {meta && meta.last_page > 1 && (
-          <div className="flex items-center justify-between border-t border-stone-100 px-5 py-3 text-sm text-stone-500">
+          <div className="flex items-center justify-between border-t border-stone-100 px-5 py-3 text-sm text-stone-600">
             <span>
               الصفحة {meta.current_page} من {meta.last_page}
             </span>

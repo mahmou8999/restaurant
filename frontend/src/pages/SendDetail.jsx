@@ -76,7 +76,7 @@ export default function SendDetail() {
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
         <Card className="p-5 text-center">
-          <p className="text-sm font-medium text-stone-500">الحالة</p>
+          <p className="text-sm font-medium text-stone-600">الحالة</p>
           <p className="mt-2">
             <Badge color={batch.status === 'completed' ? 'green' : batch.status === 'failed' ? 'red' : 'amber'}>
               {batch.status === 'completed' ? 'مكتمل' : batch.status === 'failed' ? 'فشل' : 'قيد الإرسال'}
@@ -84,17 +84,17 @@ export default function SendDetail() {
           </p>
         </Card>
         <Card className="p-5 text-center">
-          <p className="text-sm font-medium text-stone-500">التقدم</p>
+          <p className="text-sm font-medium text-stone-600">التقدم</p>
           <p className="mt-1 text-2xl font-extrabold text-stone-900">{progress}%</p>
         </Card>
         <Card className="p-5 text-center">
-          <p className="text-sm font-medium text-stone-500">مرسلة / فاشلة</p>
+          <p className="text-sm font-medium text-stone-600">مرسلة / فاشلة</p>
           <p className="mt-1 text-2xl font-extrabold text-stone-900">
             {formatNumber(batch.sent)} / {formatNumber(batch.failed)}
           </p>
         </Card>
         <Card className="p-5 text-center">
-          <p className="text-sm font-medium text-stone-500">التكلفة</p>
+          <p className="text-sm font-medium text-stone-600">التكلفة</p>
           <p className="mt-1 text-2xl font-extrabold text-stone-900">{formatMoney(batch.cost_sar)}</p>
         </Card>
       </div>
@@ -107,18 +107,18 @@ export default function SendDetail() {
               style={{ width: `${progress}%` }}
             />
           </div>
-          <p className="mt-2 text-sm text-stone-500">
+          <p className="mt-2 text-sm text-stone-600">
             {formatNumber(batch.sent + batch.failed)} من {formatNumber(total)} رسالة
           </p>
         </div>
         <CardHeader title="الرسائل" subtitle="حالة كل مستلم" />
         {messages?.data?.length === 0 ? (
-          <p className="px-5 pb-5 text-sm text-stone-500">لا توجد رسائل بعد — تُنشأ الرسائل أثناء الإرسال.</p>
+          <p className="px-5 pb-5 text-sm text-stone-600">لا توجد رسائل بعد — تُنشأ الرسائل أثناء الإرسال.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-stone-100 text-right text-xs text-stone-400">
+                <tr className="border-b border-stone-100 text-right text-xs text-stone-500">
                   <th className="px-5 py-3 font-bold">العميل</th>
                   <th className="px-5 py-3 font-bold">الجوال</th>
                   <th className="px-5 py-3 font-bold">الحالة</th>

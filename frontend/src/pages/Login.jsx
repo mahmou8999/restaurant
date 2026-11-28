@@ -35,12 +35,12 @@ export default function Login() {
             <FiMessageCircle size={30} />
           </div>
           <h1 className="text-3xl font-extrabold tracking-tight text-stone-900">وِصال</h1>
-          <p className="mt-1 text-sm font-medium text-stone-500">
+          <p className="mt-1 text-sm font-medium text-stone-600">
             نظام واتساب الرسمي للمطعم — رسائل خدمية فقط
           </p>
         </div>
 
-        <div className="rounded-2xl border border-stone-200/70 bg-white p-6 shadow-card">
+        <div className="rounded-3xl border border-sand-line bg-white p-6 shadow-card">
           <h2 className="mb-5 text-lg font-bold text-stone-900">تسجيل الدخول</h2>
           {error && (
             <div className="mb-4">
@@ -75,7 +75,7 @@ export default function Login() {
             </Button>
           </form>
         </div>
-        <p className="mt-4 text-center text-xs text-stone-400">
+        <p className="mt-4 text-center text-sm text-stone-500">
           واتساب رسمي (Meta Cloud API)
         </p>
       </div>

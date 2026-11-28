@@ -38,7 +38,7 @@ export default function Layout() {
           </div>
           <div>
             <p className="text-lg font-extrabold leading-tight">وِصال</p>
-            <p className="text-xs font-medium text-brand-200/80">نظام واتساب المطعم</p>
+            <p className="text-xs font-medium text-brand-100/90">نظام واتساب المطعم</p>
           </div>
         </div>
 
@@ -51,7 +51,7 @@ export default function Layout() {
                 `flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-bold transition-colors ${
                   isActive
                     ? 'bg-white/10 text-white shadow-sm'
-                    : 'text-brand-100/70 hover:bg-white/5 hover:text-white'
+                    : 'text-brand-100/85 hover:bg-white/5 hover:text-white'
                 }`
               }
             >
@@ -64,7 +64,7 @@ export default function Layout() {
         <div className="border-t border-white/10 p-4">
           <div className="rounded-xl bg-white/5 px-3.5 py-3">
             <p className="truncate text-sm font-bold">{user?.name || 'المستخدم'}</p>
-            <p className="truncate text-xs text-brand-200/70" dir="ltr">
+            <p className="truncate text-xs text-brand-100/85" dir="ltr">
               {user?.email || ''}
             </p>
           </div>
@@ -83,7 +83,7 @@ export default function Layout() {
         <div className="mx-auto max-w-6xl px-6 py-8">
           <Outlet />
         </div>
-        <footer className="border-t border-stone-200/60 py-4 text-center text-xs text-stone-400">
+        <footer className="border-t border-sand-line/70 py-4 text-center text-xs text-stone-500">
           وِصال — واتساب رسمي (Meta) · رسائل خدمية فقط
         </footer>
       </main>

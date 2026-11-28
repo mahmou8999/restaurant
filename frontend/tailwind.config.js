@@ -18,7 +18,7 @@ export default {
           700: '#4a3ac2',
           800: '#3d31a0',
           900: '#332a80',
-          950: '#1e1a4d',
+          950: '#2d2a6b',
         },
         success: {
           50: '#eefaf4',
@@ -28,12 +28,16 @@ export default {
           700: '#1e8a63',
           800: '#176b4d',
         },
-        cream: '#f7f8fb',
+        cream: '#faf7f1',
+        sand: {
+          DEFAULT: '#f3efe6',
+          line: '#e9e2d3',
+        },
         ink: '#242437',
       },
       boxShadow: {
-        card: '0 1px 3px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04)',
-        pop: '0 10px 30px rgba(0,0,0,0.10)',
+        card: '0 1px 2px rgba(74, 58, 26, 0.05), 0 10px 28px -14px rgba(74, 58, 26, 0.18)',
+        pop: '0 16px 40px -12px rgba(74, 58, 26, 0.22)',
       },
     },
   },

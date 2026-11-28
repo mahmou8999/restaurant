@@ -2,7 +2,7 @@ import { FiInbox } from 'react-icons/fi'
 
 export function Card({ className = '', children }) {
   return (
-    <div className={`rounded-2xl border border-stone-200/70 bg-white shadow-card ${className}`}>
+    <div className={`rounded-3xl border border-sand-line bg-white shadow-card ${className}`}>
       {children}
     </div>
   )
@@ -10,10 +10,10 @@ export function Card({ className = '', children }) {
 
 export function CardHeader({ title, subtitle, action }) {
   return (
-    <div className="flex items-start justify-between gap-4 border-b border-stone-100 px-5 py-4">
+    <div className="flex items-start justify-between gap-4 border-b border-sand-line/60 px-5 py-4">
       <div>
         <h3 className="text-base font-bold text-stone-900">{title}</h3>
-        {subtitle && <p className="mt-0.5 text-sm text-stone-500">{subtitle}</p>}
+        {subtitle && <p className="mt-0.5 text-sm text-stone-600">{subtitle}</p>}
       </div>
       {action}
     </div>
@@ -26,7 +26,7 @@ const buttonStyles = {
   secondary:
     'bg-white text-stone-700 border border-stone-300 hover:bg-stone-50 focus:ring-stone-400',
   danger: 'bg-red-600 text-white hover:bg-red-700 focus:ring-red-500 shadow-sm',
-  ghost: 'bg-transparent text-stone-600 hover:bg-stone-100 focus:ring-stone-400',
+  ghost: 'bg-transparent text-stone-600 hover:bg-sand focus:ring-stone-400',
   amber: 'bg-amber-500 text-white hover:bg-amber-600 focus:ring-amber-500 shadow-sm',
 }
 
@@ -49,7 +49,7 @@ const badgeStyles = {
   green: 'bg-success-50 text-success-700 ring-success-600/20',
   amber: 'bg-amber-50 text-amber-700 ring-amber-600/20',
   red: 'bg-red-50 text-red-700 ring-red-600/20',
-  stone: 'bg-stone-100 text-stone-600 ring-stone-500/20',
+  stone: 'bg-sand text-stone-600 ring-stone-500/20',
   blue: 'bg-sky-50 text-sky-700 ring-sky-600/20',
 }
 
@@ -70,7 +70,7 @@ export function Label({ children }) {
 export function Input({ className = '', ...props }) {
   return (
     <input
-      className={`w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20 ${className}`}
+      className={`w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-500 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20 ${className}`}
       {...props}
     />
   )
@@ -79,7 +79,7 @@ export function Input({ className = '', ...props }) {
 export function Textarea({ className = '', ...props }) {
   return (
     <textarea
-      className={`w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20 ${className}`}
+      className={`w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-500 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20 ${className}`}
       {...props}
     />
   )
@@ -106,7 +106,7 @@ export function Spinner({ className = '' }) {
 
 export function LoadingState({ text = 'جاري التحميل...' }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-3 py-16 text-stone-500">
+    <div className="flex flex-col items-center justify-center gap-3 py-16 text-stone-600">
       <Spinner />
       <p className="text-sm font-medium">{text}</p>
     </div>
@@ -116,11 +116,11 @@ export function LoadingState({ text = 'جاري التحميل...' }) {
 export function EmptyState({ title, subtitle, action }) {
   return (
     <div className="flex flex-col items-center justify-center gap-2 px-6 py-14 text-center">
-      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-stone-100 text-stone-400">
+      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-sand text-stone-500">
         <FiInbox size={26} />
       </div>
       <p className="mt-1 text-base font-bold text-stone-800">{title}</p>
-      {subtitle && <p className="max-w-sm text-sm text-stone-500">{subtitle}</p>}
+      {subtitle && <p className="max-w-sm text-sm text-stone-600">{subtitle}</p>}
       {action && <div className="mt-3">{action}</div>}
     </div>
   )
@@ -143,7 +143,7 @@ export function PageHeader({ title, subtitle, action }) {
     <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
       <div>
         <h1 className="text-2xl font-extrabold tracking-tight text-stone-900">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-stone-500">{subtitle}</p>}
+        {subtitle && <p className="mt-1 text-sm text-stone-600">{subtitle}</p>}
       </div>
       {action}
     </div>
@@ -155,9 +155,9 @@ export function StatCard({ label, value, sub, icon, accent = 'bg-brand-50 text-b
     <Card className="p-5">
       <div className="flex items-start justify-between">
         <div>
-          <p className="text-sm font-medium text-stone-500">{label}</p>
+          <p className="text-sm font-medium text-stone-600">{label}</p>
           <p className="mt-1.5 text-3xl font-extrabold tracking-tight text-stone-900">{value}</p>
-          {sub && <p className="mt-1 text-xs font-medium text-stone-400">{sub}</p>}
+          {sub && <p className="mt-1 text-sm font-medium text-stone-500">{sub}</p>}
         </div>
         <div className={`flex h-11 w-11 items-center justify-center rounded-xl ${accent}`}>
           {icon}
@@ -172,14 +172,14 @@ export function Modal({ open, onClose, title, children, wide }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/50 p-4" onClick={onClose}>
       <div
-        className={`w-full ${wide ? 'max-w-2xl' : 'max-w-md'} rounded-2xl bg-white shadow-pop`}
+        className={`w-full ${wide ? 'max-w-2xl' : 'max-w-md'} rounded-3xl bg-white shadow-pop`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-stone-100 px-5 py-4">
+        <div className="flex items-center justify-between border-b border-sand-line/60 px-5 py-4">
           <h3 className="text-base font-bold text-stone-900">{title}</h3>
           <button
             onClick={onClose}
-            className="rounded-lg px-2 py-1 text-xl leading-none text-stone-400 hover:bg-stone-100 hover:text-stone-700"
+            className="rounded-lg px-2 py-1 text-xl leading-none text-stone-500 hover:bg-sand hover:text-stone-700"
             aria-label="إغلاق"
           >
             ×

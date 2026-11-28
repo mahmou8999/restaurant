@@ -115,13 +115,13 @@ export default function Settings() {
           {data?.phone_info && (
             <dl className="mt-4 space-y-2 text-sm">
               <div className="flex justify-between">
-                <dt className="text-stone-500">الرقم الظاهر</dt>
+                <dt className="text-stone-600">الرقم الظاهر</dt>
                 <dd className="font-bold text-stone-900" dir="ltr">
                   {data.phone_info.display_phone_number || '—'}
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-stone-500">الاسم الموثق</dt>
+                <dt className="text-stone-600">الاسم الموثق</dt>
                 <dd className="font-bold text-stone-900">{data.phone_info.verified_name || '—'}</dd>
               </div>
             </dl>
@@ -138,7 +138,7 @@ export default function Settings() {
               )}
             </div>
           )}
-          <div className="mt-5 rounded-xl bg-stone-50 p-3 text-xs leading-relaxed text-stone-500">
+          <div className="mt-5 rounded-2xl bg-sand/70 p-3 text-sm leading-relaxed text-stone-600">
             <p className="font-bold text-stone-700">رابط الويبهوك (ضعه في Meta):</p>
             <p className="mt-1 break-all font-mono" dir="ltr">
               {data?.webhook_url || '—'}
@@ -165,7 +165,7 @@ export default function Settings() {
                 placeholder={data?.access_token_set ? '•••••••• (محفوظ — اتركه فارغاً للإبقاء عليه)' : 'EAAB...'}
               />
               {data?.access_token_masked && (
-                <p className="mt-1 text-xs text-stone-400" dir="ltr">
+                <p className="mt-1 text-sm text-stone-500" dir="ltr">
                   المحفوظ حالياً: {data.access_token_masked}
                 </p>
               )}
@@ -198,7 +198,7 @@ export default function Settings() {
                 onChange={(e) => setForm({ ...form, verify_token: e.target.value })}
                 placeholder="مثال: wassal_verify_2026"
               />
-              <p className="mt-1 text-xs text-stone-400">
+              <p className="mt-1 text-sm text-stone-500">
                 نفس القيمة التي ستضعها في إعدادات الويبهوك في Meta.
               </p>
             </div>

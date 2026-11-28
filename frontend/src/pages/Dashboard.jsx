@@ -58,7 +58,7 @@ export default function Dashboard() {
       <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-3">
         <Card className="p-5">
           <h3 className="text-base font-bold text-stone-900">حد الإنفاق الشهري</h3>
-          <p className="mt-1 text-sm text-stone-500">
+          <p className="mt-1 text-sm text-stone-600">
             {formatMoney(data.cost_this_month_sar)} من {formatMoney(data.monthly_cap_sar)}
           </p>
           <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-stone-100">
@@ -67,7 +67,7 @@ export default function Dashboard() {
               style={{ width: `${capUsed}%` }}
             />
           </div>
-          <p className="mt-2 text-xs text-stone-400">
+          <p className="mt-2 text-sm text-stone-500">
             سعر الرسالة الخدمية 0.0401 ريال + 15% ضريبة. الإرسال يتوقف تلقائياً عند تجاوز الحد.
           </p>
         </Card>
@@ -75,7 +75,7 @@ export default function Dashboard() {
         <Card className="p-5">
           <h3 className="text-base font-bold text-stone-900">رسائل واردة هذا الشهر</h3>
           <p className="mt-1.5 text-3xl font-extrabold text-stone-900">{formatNumber(data.inbound_this_month)}</p>
-          <p className="mt-1 text-sm text-stone-500">رسالة من العملاء (نصوص وملاحظات صوتية)</p>
+          <p className="mt-1 text-sm text-stone-600">رسالة من العملاء (نصوص وملاحظات صوتية)</p>
           <Link to="/conversations" className="mt-3 inline-flex items-center gap-1.5 text-sm font-bold text-brand-700 hover:text-brand-800">
             فتح المحادثات <FiArrowLeft size={15} />
           </Link>
@@ -83,7 +83,7 @@ export default function Dashboard() {
 
         <Card className="p-5">
           <h3 className="text-base font-bold text-stone-900">واتساب رسمي</h3>
-          <p className="mt-1.5 text-sm leading-relaxed text-stone-500">
+          <p className="mt-1.5 text-sm leading-relaxed text-stone-600">
             الرسائل تُرسل عبر Meta Cloud API الرسمي بقوالب خدمية معتمدة — لا يوجد حد يومي.
             يمكن إرسال رسائل لجميع العملاء في يوم واحد.
           </p>
@@ -116,7 +116,7 @@ export default function Dashboard() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-stone-100 text-right text-xs text-stone-400">
+                <tr className="border-b border-stone-100 text-right text-xs text-stone-500">
                   <th className="px-5 py-3 font-bold">القالب</th>
                   <th className="px-5 py-3 font-bold">الحالة</th>
                   <th className="px-5 py-3 font-bold">مرسلة / فاشلة</th>
@@ -141,7 +141,7 @@ export default function Dashboard() {
                       {formatNumber(batch.sent)} / {formatNumber(batch.failed)}
                     </td>
                     <td className="px-5 py-3 text-stone-600">{formatMoney(batch.cost_sar)}</td>
-                    <td className="px-5 py-3 text-stone-500">{formatDate(batch.created_at)}</td>
+                    <td className="px-5 py-3 text-stone-600">{formatDate(batch.created_at)}</td>
                   </tr>
                 ))}
               </tbody>

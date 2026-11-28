@@ -7,7 +7,7 @@ html {
 }
 
 body {
-  background-color: #f7f8fb;
+  background-color: #faf7f1;
   color: #242437;
   -webkit-font-smoothing: antialiased;
 }
@@ -26,7 +26,7 @@ input, select, textarea {
   height: 6px;
 }
 .thin-scroll::-webkit-scrollbar-thumb {
-  background: #d6d3d1;
+  background: #d8cfbc;
   border-radius: 999px;
 }
 .thin-scroll::-webkit-scrollbar-track {
@@ -40,6 +40,6 @@ input, select, textarea {
 }
 .bubble-in {
   background: #ffffff;
-  border: 1px solid #e7e5e4;
+  border: 1px solid #e9e2d3;
   border-bottom-right-radius: 1rem;
 }

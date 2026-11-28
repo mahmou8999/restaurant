@@ -191,12 +191,12 @@ export default function Conversations() {
                     >
                       <span className="flex items-center justify-between gap-2">
                         <span className="font-bold text-stone-900">{customer.name}</span>
-                        <span className="text-xs text-stone-400">{last ? formatTime(last.created_at) : ''}</span>
+                        <span className="text-xs text-stone-600">{last ? formatTime(last.created_at) : ''}</span>
                       </span>
-                      <span className="mt-0.5 block truncate text-sm text-stone-500">
+                      <span className="mt-0.5 block truncate text-sm text-stone-600">
                         {last?.body || '—'}
                       </span>
-                      <span className="mt-0.5 block text-xs text-stone-400" dir="ltr">
+                      <span className="mt-0.5 block text-xs text-stone-600" dir="ltr">
                         {customer.phone}
                       </span>
                     </button>
@@ -216,7 +216,7 @@ export default function Conversations() {
               <div className="flex items-center justify-between border-b border-stone-100 px-5 py-3.5">
                 <div>
                   <p className="font-bold text-stone-900">{activeCustomer.name}</p>
-                  <p className="text-xs text-stone-500" dir="ltr">
+                  <p className="text-xs text-stone-600" dir="ltr">
                     {activeCustomer.phone}
                   </p>
                 </div>
@@ -229,7 +229,7 @@ export default function Conversations() {
                 {loadingChat ? (
                   <LoadingState />
                 ) : messages.length === 0 ? (
-                  <p className="py-10 text-center text-sm text-stone-500">لا توجد رسائل بعد.</p>
+                  <p className="py-10 text-center text-sm text-stone-600">لا توجد رسائل بعد.</p>
                 ) : (
                   messages.map((message) => {
                     const out = message.direction === 'out'
@@ -245,7 +245,7 @@ export default function Conversations() {
                           ) : (
                             <p className="whitespace-pre-wrap leading-relaxed text-stone-800">{message.body}</p>
                           )}
-                          <p className="mt-1 flex items-center gap-0.5 text-left text-[11px] text-stone-400" dir="ltr">
+                          <p className="mt-1 flex items-center gap-0.5 text-left text-[11px] text-stone-500" dir="ltr">
                             {formatTime(message.created_at)}
                             {out && message.status === 'read' ? (
                               <span className="ms-1 flex items-center text-sky-500">
@@ -307,7 +307,7 @@ export default function Conversations() {
                     إرسال
                   </Button>
                 </form>
-                <p className="mt-2 text-xs text-stone-400">
+                <p className="mt-2 text-sm text-stone-500">
                   الرد النصي مجاني داخل نافذة الـ 24 ساعة بعد آخر رسالة من العميل. خارج النافذة يرفض
                   واتساب الرد ويجب إرسال قالب معتمد من صفحة الإرسال.
                 </p>

@@ -156,7 +156,7 @@ export default function Send() {
                     setSelectedTemplate(template)
                     setVariables({})
                   }}
-                  className={`rounded-2xl border-2 p-4 text-right transition-all ${
+                  className={`rounded-3xl border-2 p-4 text-right transition-all ${
                     selectedTemplate?.id === template.id
                       ? 'border-brand-600 bg-brand-50/60 shadow-sm'
                       : 'border-stone-200 bg-white hover:border-stone-300'
@@ -183,7 +183,7 @@ export default function Send() {
                   <li key={t.id} className="flex items-center justify-between gap-3 px-3 py-2.5 opacity-70">
                     <span>
                       <span className="block font-bold text-stone-700">{t.name}</span>
-                      <span className="block text-xs text-stone-400" dir="ltr">
+                      <span className="block text-sm text-stone-500" dir="ltr">
                         {t.meta_template_name}
                       </span>
                     </span>
@@ -223,7 +223,7 @@ export default function Send() {
                 ))}
               </div>
               {selectedTemplate.meta_template_name === 'daily_offer_ar' && (
-                <p className="px-5 pb-4 text-xs text-stone-400">
+                <p className="px-5 pb-4 text-sm text-stone-500">
                   مثال: اسم الشركة «التنمية» والسعر «25» — تصل الرسالة: «عرض اليوم: التنمية — السعر 25 ريال.»
                 </p>
               )}
@@ -278,7 +278,7 @@ export default function Send() {
                           />
                           <span className="flex-1">
                             <span className="block font-bold text-stone-900">{customer.name}</span>
-                            <span className="block text-xs text-stone-500" dir="ltr">
+                            <span className="block text-sm text-stone-600" dir="ltr">
                               {customer.phone}
                               {customer.city ? ` · ${customer.city}` : ''}
                             </span>
@@ -299,23 +299,23 @@ export default function Send() {
             <h3 className="text-base font-bold text-stone-900">ملخص الإرسال</h3>
             <dl className="mt-4 space-y-3 text-sm">
               <div className="flex justify-between">
-                <dt className="text-stone-500">القالب</dt>
+                <dt className="text-stone-600">القالب</dt>
                 <dd className="font-bold text-stone-900">{selectedTemplate?.name || '—'}</dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-stone-500">عدد المستلمين</dt>
+                <dt className="text-stone-600">عدد المستلمين</dt>
                 <dd className="font-bold text-stone-900">{formatNumber(recipientCount)}</dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-stone-500">سعر الرسالة</dt>
+                <dt className="text-stone-600">سعر الرسالة</dt>
                 <dd className="font-bold text-stone-900">0.0401 ريال</dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-stone-500">المجموع الفرعي</dt>
+                <dt className="text-stone-600">المجموع الفرعي</dt>
                 <dd className="font-bold text-stone-900">{formatMoney(preview.subtotal)}</dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-stone-500">الضريبة (15%)</dt>
+                <dt className="text-stone-600">الضريبة (15%)</dt>
                 <dd className="font-bold text-stone-900">{formatMoney(preview.vat)}</dd>
               </div>
               <div className="flex justify-between border-t border-stone-100 pt-3 text-base">
@@ -337,7 +337,7 @@ export default function Send() {
                 `إرسال إلى ${formatNumber(recipientCount)} عميل`
               )}
             </Button>
-            <p className="mt-3 text-center text-xs leading-relaxed text-stone-400">
+            <p className="mt-3 text-center text-sm leading-relaxed text-stone-500">
               الإرسال عبر واتساب الرسمي (Meta) — لا يوجد حد يومي. إذا تجاوزت التكلفة حد الـ 50 ريال
               الشهري، سيرفض النظام الإرسال تلقائياً.
             </p>
