@@ -155,7 +155,7 @@ export default function Customers() {
         title="العملاء"
         subtitle={`${formatNumber(total)} عميل — أضف عميلاً أو استورد قائمة CSV (الاسم، الجوال، المدينة)`}
         action={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={exportCsv}>
               <FiDownload size={16} /> تصدير CSV
             </Button>
@@ -185,7 +185,7 @@ export default function Customers() {
           onChange={(e) => setSearch(e.target.value)}
           placeholder="ابحث بالاسم أو الجوال أو المدينة..."
         />
-        <Button type="submit" variant="secondary">
+        <Button type="submit" variant="secondary" className="shrink-0">
           بحث
         </Button>
       </form>
@@ -243,7 +243,7 @@ export default function Customers() {
           </div>
         )}
         {meta && meta.last_page > 1 && (
-          <div className="flex items-center justify-between border-t border-stone-100 px-5 py-3 text-sm text-stone-600">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 px-5 py-3 text-sm text-stone-600">
             <span>
               الصفحة {meta.current_page} من {meta.last_page}
             </span>

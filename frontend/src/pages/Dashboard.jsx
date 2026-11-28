@@ -74,7 +74,7 @@ export default function Dashboard() {
 
         <Card className="p-5">
           <h3 className="text-base font-bold text-stone-900">رسائل واردة هذا الشهر</h3>
-          <p className="mt-1.5 text-3xl font-extrabold text-stone-900">{formatNumber(data.inbound_this_month)}</p>
+          <p className="mt-1.5 break-words text-2xl font-extrabold text-stone-900 md:text-3xl">{formatNumber(data.inbound_this_month)}</p>
           <p className="mt-1 text-sm text-stone-600">رسالة من العملاء (نصوص وملاحظات صوتية)</p>
           <Link to="/conversations" className="mt-3 inline-flex items-center gap-1.5 text-sm font-bold text-brand-700 hover:text-brand-800">
             فتح المحادثات <FiArrowLeft size={15} />

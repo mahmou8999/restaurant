@@ -6,6 +6,13 @@ html {
   font-family: 'Cairo', 'Segoe UI', system-ui, sans-serif;
 }
 
+/* Never allow horizontal page scroll (e.g. on very small phones);
+   `clip` — unlike `hidden` — does not break sticky positioning. */
+html,
+body {
+  overflow-x: clip;
+}
+
 body {
   background-color: #faf7f1;
   color: #242437;

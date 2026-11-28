@@ -2,6 +2,15 @@
 export default {
   content: ['./index.html', './src/**/*.{js,jsx}'],
   theme: {
+    screens: {
+      // Mobile/tablet cutoff: below 800px = mobile layout,
+      // 800px and up = desktop layout (unchanged).
+      sm: '640px',
+      md: '800px',
+      lg: '1024px',
+      xl: '1280px',
+      '2xl': '1536px',
+    },
     extend: {
       fontFamily: {
         sans: ['Cairo', 'Segoe UI', 'system-ui', 'sans-serif'],

@@ -10,12 +10,12 @@ export function Card({ className = '', children }) {
 
 export function CardHeader({ title, subtitle, action }) {
   return (
-    <div className="flex items-start justify-between gap-4 border-b border-sand-line/60 px-5 py-4">
-      <div>
+    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-sand-line/60 px-5 py-4">
+      <div className="min-w-0">
         <h3 className="text-base font-bold text-stone-900">{title}</h3>
         {subtitle && <p className="mt-0.5 text-sm text-stone-600">{subtitle}</p>}
       </div>
-      {action}
+      {action && <div className="flex shrink-0 flex-wrap gap-2">{action}</div>}
     </div>
   )
 }
@@ -156,7 +156,7 @@ export function StatCard({ label, value, sub, icon, accent = 'bg-brand-50 text-b
       <div className="flex items-start justify-between">
         <div>
           <p className="text-sm font-medium text-stone-600">{label}</p>
-          <p className="mt-1.5 text-3xl font-extrabold tracking-tight text-stone-900">{value}</p>
+          <p className="mt-1.5 break-words text-2xl font-extrabold tracking-tight text-stone-900 md:text-3xl">{value}</p>
           {sub && <p className="mt-1 text-sm font-medium text-stone-500">{sub}</p>}
         </div>
         <div className={`flex h-11 w-11 items-center justify-center rounded-xl ${accent}`}>

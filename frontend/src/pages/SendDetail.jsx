@@ -74,7 +74,7 @@ export default function SendDetail() {
         }
       />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
         <Card className="p-5 text-center">
           <p className="text-sm font-medium text-stone-600">الحالة</p>
           <p className="mt-2">

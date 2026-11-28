@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { FiCheck, FiMic, FiPause, FiPlay } from 'react-icons/fi'
+import { FiArrowRight, FiCheck, FiMic, FiPause, FiPlay } from 'react-icons/fi'
 import api, { errorMessage, listOf, payloadOf } from '../lib/api'
 import { formatTime } from '../lib/format'
 import { Alert, Button, Card, EmptyState, Input, LoadingState, PageHeader, Spinner } from '../components/ui'
@@ -150,6 +150,12 @@ export default function Conversations() {
     }
   }
 
+  const closeChat = () => {
+    setActiveId(null)
+    setActiveCustomer(null)
+    setMessages([])
+  }
+
   const filtered = customers.filter(
     (c) => !search.trim() || c.name.includes(search) || c.phone.includes(search),
   )
@@ -164,8 +170,8 @@ export default function Conversations() {
       )}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        {/* Customer list */}
-        <Card className="overflow-hidden">
+        {/* Customer list — hidden on mobile while a chat is open */}
+        <Card className={`overflow-hidden ${activeCustomer ? 'hidden md:block' : ''}`}>
           <div className="border-b border-stone-100 p-3">
             <Input
               value={search}
@@ -190,8 +196,8 @@ export default function Conversations() {
                       }`}
                     >
                       <span className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-stone-900">{customer.name}</span>
-                        <span className="text-xs text-stone-600">{last ? formatTime(last.created_at) : ''}</span>
+                        <span className="min-w-0 truncate font-bold text-stone-900">{customer.name}</span>
+                        <span className="shrink-0 text-xs text-stone-600">{last ? formatTime(last.created_at) : ''}</span>
                       </span>
                       <span className="mt-0.5 block truncate text-sm text-stone-600">
                         {last?.body || '—'}
@@ -207,20 +213,30 @@ export default function Conversations() {
           )}
         </Card>
 
-        {/* Chat */}
-        <Card className="flex flex-col overflow-hidden lg:col-span-2">
+        {/* Chat — hidden on mobile until a conversation is picked */}
+        <Card className={`${activeCustomer ? 'flex' : 'hidden md:flex'} flex-col overflow-hidden lg:col-span-2`}>
           {!activeCustomer ? (
             <EmptyState title="اختر محادثة" subtitle="اختر عميلاً من القائمة لعرض الرسائل والرد عليه." />
           ) : (
             <>
-              <div className="flex items-center justify-between border-b border-stone-100 px-5 py-3.5">
-                <div>
-                  <p className="font-bold text-stone-900">{activeCustomer.name}</p>
-                  <p className="text-xs text-stone-600" dir="ltr">
-                    {activeCustomer.phone}
-                  </p>
+              <div className="flex items-center justify-between gap-3 border-b border-stone-100 px-4 py-3.5 md:px-5">
+                <div className="flex min-w-0 items-center gap-2">
+                  {/* Back to the list — mobile only */}
+                  <button
+                    onClick={closeChat}
+                    className="shrink-0 rounded-lg p-1.5 text-stone-600 hover:bg-sand hover:text-stone-800 md:hidden"
+                    aria-label="العودة إلى المحادثات"
+                  >
+                    <FiArrowRight size={20} />
+                  </button>
+                  <div className="min-w-0">
+                    <p className="truncate font-bold text-stone-900">{activeCustomer.name}</p>
+                    <p className="truncate text-xs text-stone-600" dir="ltr">
+                      {activeCustomer.phone}
+                    </p>
+                  </div>
                 </div>
-                <span className="rounded-full bg-success-50 px-2.5 py-1 text-xs font-bold text-success-700">
+                <span className="shrink-0 rounded-full bg-success-50 px-2.5 py-1 text-xs font-bold text-success-700">
                   واتساب رسمي
                 </span>
               </div>
@@ -273,11 +289,11 @@ export default function Conversations() {
 
               <div className="border-t border-stone-100 p-3">
                 {audioFile && (
-                  <div className="mb-2 flex items-center justify-between rounded-xl bg-amber-50 px-3 py-2 text-sm">
-                    <span className="flex items-center gap-1.5 font-bold text-amber-800">
-                      <FiMic size={15} /> {audioFile.name}
+                  <div className="mb-2 flex items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-sm">
+                    <span className="flex min-w-0 items-center gap-1.5 font-bold text-amber-800">
+                      <FiMic size={15} className="shrink-0" /> <span className="truncate">{audioFile.name}</span>
                     </span>
-                    <div className="flex gap-2">
+                    <div className="flex shrink-0 gap-2">
                       <Button size="sm" onClick={sendAudio} disabled={sending}>
                         إرسال الصوتية
                       </Button>
@@ -288,7 +304,7 @@ export default function Conversations() {
                   </div>
                 )}
                 <form onSubmit={sendText} className="flex gap-2">
-                  <Button type="button" variant="secondary" onClick={() => fileRef.current?.click()} title="إرسال رسالة صوتية">
+                  <Button type="button" variant="secondary" className="shrink-0" onClick={() => fileRef.current?.click()} title="إرسال رسالة صوتية">
                     <FiMic size={17} />
                   </Button>
                   <input
@@ -303,7 +319,7 @@ export default function Conversations() {
                     onChange={(e) => setReply(e.target.value)}
                     placeholder="اكتب ردك هنا..."
                   />
-                  <Button type="submit" disabled={sending || !reply.trim()}>
+                  <Button type="submit" disabled={sending || !reply.trim()} className="shrink-0">
                     إرسال
                   </Button>
                 </form>

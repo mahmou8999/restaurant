@@ -163,7 +163,7 @@ export default function Send() {
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-stone-900">{template.name}</span>
+                    <span className="min-w-0 truncate font-bold text-stone-900">{template.name}</span>
                     <Badge color="blue">خدمية</Badge>
                   </div>
                   <p className="mt-2 text-sm leading-relaxed text-stone-600">
@@ -181,9 +181,9 @@ export default function Send() {
               <ul className="divide-y divide-stone-50 p-2">
                 {pendingTemplates.map((t) => (
                   <li key={t.id} className="flex items-center justify-between gap-3 px-3 py-2.5 opacity-70">
-                    <span>
-                      <span className="block font-bold text-stone-700">{t.name}</span>
-                      <span className="block text-sm text-stone-500" dir="ltr">
+                    <span className="min-w-0">
+                      <span className="block truncate font-bold text-stone-700">{t.name}</span>
+                      <span className="block truncate text-sm text-stone-500" dir="ltr">
                         {t.meta_template_name}
                       </span>
                     </span>

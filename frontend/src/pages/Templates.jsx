@@ -169,7 +169,7 @@ export default function Templates() {
               </p>
             </div>
             {formError && <Alert>{formError}</Alert>}
-            <Button type="submit" disabled={creating}>
+            <Button type="submit" disabled={creating} className="w-full sm:w-auto">
               {creating ? 'جاري الإرسال إلى Meta...' : 'حفظ وإرسال إلى Meta للاعتماد'}
             </Button>
           </form>
@@ -187,14 +187,14 @@ export default function Templates() {
             const usable = template.status === 'approved'
             return (
               <Card key={template.id} className="flex flex-col p-5">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <h3 className="text-lg font-bold text-stone-900">{template.name}</h3>
-                    <p className="mt-0.5 text-sm text-stone-500" dir="ltr">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className="break-words text-lg font-bold text-stone-900">{template.name}</h3>
+                    <p className="mt-0.5 break-all text-sm text-stone-500" dir="ltr">
                       {template.meta_template_name}
                     </p>
                   </div>
-                  <div className="flex gap-1.5">
+                  <div className="flex shrink-0 gap-1.5">
                     <Badge color="blue">{template.category === 'utility' ? 'خدمية' : template.category}</Badge>
                     <Badge color={status.color}>{status.label}</Badge>
                   </div>
@@ -215,14 +215,14 @@ export default function Templates() {
                   </p>
                 )}
 
-                <div className="mt-3 flex items-center justify-between text-sm text-stone-600">
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-stone-600">
                   <span>
                     المتغيرات: {template.variables?.length ? template.variables.map((v) => `{{${v}}}`).join(' ، ') : 'لا يوجد'}
                   </span>
                   <span>أُرسل {template.send_batches_count ?? 0} مرة</span>
                 </div>
 
-                <div className="mt-4 flex gap-2 border-t border-stone-100 pt-4">
+                <div className="mt-4 flex flex-wrap gap-2 border-t border-stone-100 pt-4">
                   {(template.status === 'draft' || template.status === 'rejected') && (
                     <Button
                       size="sm"
