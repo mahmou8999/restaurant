@@ -1,0 +1,161 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Controllers\Controller;
+use App\Jobs\SendBatchMessage;
+use App\Models\Customer;
+use App\Models\MessageTemplate;
+use App\Models\SendBatch;
+use App\Models\WhatsappMessage;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+class SendController extends Controller
+{
+    public function index(Request $request)
+    {
+        return response()->json(
+            SendBatch::with('template:id,name,meta_template_name')
+                ->latest()
+                ->paginate($request->query('per_page', 20))
+        );
+    }
+
+    /** Cost/recipient preview without creating a batch. */
+    public function preview(Request $request)
+    {
+        $data = $request->validate([
+            'template_id' => ['required', 'exists:message_templates,id'],
+            'customer_ids' => ['nullable', 'array'],
+            'customer_ids.*' => ['integer', 'exists:customers,id'],
+            'all' => ['nullable', 'boolean'],
+        ]);
+
+        $recipients = $this->resolveRecipients($data);
+
+        return response()->json($this->costPreview($recipients->count()));
+    }
+
+    public function store(Request $request)
+    {
+        $data = $request->validate([
+            'template_id' => ['required', 'exists:message_templates,id'],
+            'variables' => ['nullable', 'array'],
+            'customer_ids' => ['nullable', 'array'],
+            'customer_ids.*' => ['integer', 'exists:customers,id'],
+            'all' => ['nullable', 'boolean'],
+        ]);
+
+        $template = MessageTemplate::findOrFail($data['template_id']);
+        if ($template->status !== 'active') {
+            return response()->json(['message' => 'القالب غير مفعّل.'], 422);
+        }
+
+        $recipients = $this->resolveRecipients($data);
+        if ($recipients->isEmpty()) {
+            return response()->json(['message' => 'لا يوجد عملاء مستلمون (تحقق من الموافقة).'], 422);
+        }
+
+        $preview = $this->costPreview($recipients->count());
+        $spentThisMonth = $this->spentThisMonth();
+        $cap = (float) config('whatsapp.monthly_cap_sar', 50);
+        if ($spentThisMonth + $preview['cost_sar'] > $cap) {
+            return response()->json([
+                'message' => "هذا الإرسال سيتجاوز حد الإنفاق الشهري ({$cap} ريال). المصروف هذا الشهر: {$spentThisMonth} ريال.",
+                'cost_sar' => $preview['cost_sar'],
+                'spent_this_month_sar' => $spentThisMonth,
+                'monthly_cap_sar' => $cap,
+            ], 422);
+        }
+
+        $variables = $this->normalizeVariables($template, $data['variables'] ?? []);
+
+        $batch = DB::transaction(function () use ($template, $data, $recipients, $preview, $variables) {
+            return SendBatch::create([
+                'template_id' => $template->id,
+                'variables' => $variables,
+                'target' => ! empty($data['all']) ? 'all' : 'selected',
+                'customer_ids' => ! empty($data['all']) ? null : $recipients->pluck('id')->values()->all(),
+                'status' => 'sending',
+                'total' => $recipients->count(),
+                'sent' => 0,
+                'failed' => 0,
+                'cost_sar' => $preview['cost_sar'],
+                'created_by' => auth()->id(),
+            ]);
+        });
+
+        // One queued job per recipient, spaced 2 seconds apart (Meta rate limits).
+        foreach ($recipients->values() as $index => $customer) {
+            SendBatchMessage::dispatch($batch, $customer, $variables)
+                ->delay(now()->addSeconds($index * 2));
+        }
+
+        $batch->load('template:id,name,meta_template_name');
+
+        return response()->json(array_merge($batch->toArray(), [
+            'cost_preview' => $preview,
+        ]), 201);
+    }
+
+    public function show(SendBatch $send)
+    {
+        $send->load('template:id,name,meta_template_name,body');
+        $messages = WhatsappMessage::with('customer:id,name,phone')
+            ->where('send_batch_id', $send->id)
+            ->latest()
+            ->paginate(50);
+
+        return response()->json([
+            'batch' => $send,
+            'progress' => $send->progress(),
+            'messages' => $messages,
+        ]);
+    }
+
+    /** Only customers who have not opted out. */
+    private function resolveRecipients(array $data)
+    {
+        if (! empty($data['all'])) {
+            return Customer::receivable()->orderBy('id')->get();
+        }
+
+        $ids = $data['customer_ids'] ?? [];
+
+        return Customer::receivable()->whereIn('id', $ids)->orderBy('id')->get();
+    }
+
+    private function costPreview(int $count): array
+    {
+        $rate = (float) config('whatsapp.utility_rate', 0.0401);
+        $vat = (float) config('whatsapp.vat_rate', 0.15);
+        $subtotal = round($count * $rate, 2);
+        $total = round($subtotal * (1 + $vat), 2);
+
+        return [
+            'recipients' => $count,
+            'rate_sar' => $rate,
+            'subtotal_sar' => $subtotal,
+            'vat_sar' => round($total - $subtotal, 2),
+            'cost_sar' => $total,
+        ];
+    }
+
+    private function spentThisMonth(): float
+    {
+        return (float) SendBatch::where('created_at', '>=', now()->startOfMonth())
+            ->sum('cost_sar');
+    }
+
+    /** Keep only the variables the template declares ({{1}}, {{2}}, ...). */
+    private function normalizeVariables(MessageTemplate $template, array $variables): array
+    {
+        $out = [];
+        foreach ($template->variables() as $index) {
+            $out[$index] = $variables[$index] ?? $variables['var'.$index] ?? '';
+        }
+
+        return $out;
+    }
+}

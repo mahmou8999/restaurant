@@ -1,0 +1,157 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Controllers\Controller;
+use App\Models\Customer;
+use App\Models\WhatsappMessage;
+use App\Services\WhatsApp\MetaClient;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+
+class MetaWebhookController extends Controller
+{
+    /** Meta verification: GET ?hub.mode=subscribe&hub.verify_token=...&hub.challenge=... */
+    public function verify(Request $request)
+    {
+        $expected = MetaClient::resolve('verify_token');
+        if ($request->query('hub.mode') === 'subscribe'
+            && $expected
+            && hash_equals($expected, (string) $request->query('hub.verify_token'))) {
+            return response((string) $request->query('hub.challenge'));
+        }
+
+        return response('Forbidden', 403);
+    }
+
+    public function receive(Request $request)
+    {
+        // Optional signature check (only when an app secret is configured).
+        $appSecret = MetaClient::resolve('app_secret');
+        if ($appSecret) {
+            $signature = (string) $request->header('X-Hub-Signature-256');
+            $expected = 'sha256='.hash_hmac('sha256', $request->getContent(), $appSecret);
+            if (! hash_equals($expected, $signature)) {
+                return response()->json(['message' => 'Invalid signature'], 401);
+            }
+        }
+
+        foreach (data_get($request->all(), 'entry', []) as $entry) {
+            foreach (data_get($entry, 'changes', []) as $change) {
+                $value = data_get($change, 'value', []);
+                foreach (data_get($value, 'messages', []) as $message) {
+                    $this->handleIncoming($message);
+                }
+                foreach (data_get($value, 'statuses', []) as $status) {
+                    $this->handleStatus($status);
+                }
+            }
+        }
+
+        return response()->json(['ok' => true]);
+    }
+
+    private function handleIncoming(array $message): void
+    {
+        $phone = $this->normalizePhone((string) ($message['from'] ?? ''));
+        if ($phone === '') {
+            return;
+        }
+
+        $customer = Customer::firstOrCreate(
+            ['phone' => $phone],
+            ['name' => 'عميل '.$phone, 'marketing_consent_at' => now()]
+        );
+
+        $type = $message['type'] ?? 'text';
+        $body = data_get($message, 'text.body');
+        $mediaType = null;
+        $mediaId = null;
+        $mediaPath = null;
+
+        if (in_array($type, ['audio', 'image', 'video', 'document', 'sticker'], true)) {
+            $mediaType = $type === 'sticker' ? 'image' : $type;
+            $mediaId = data_get($message, $type.'.id') ?? data_get($message, 'audio.id');
+            $body = $type === 'audio' ? 'رسالة صوتية' : 'رسالة وسائط';
+            if ($mediaId) {
+                $mediaPath = $this->downloadAndStore((string) $mediaId, $mediaType);
+            }
+        }
+
+        if ($body === null) {
+            $body = 'رسالة واتساب';
+        }
+
+        // Idempotency: never store the same Meta message twice.
+        $exists = isset($message['id'])
+            && WhatsappMessage::where('meta_message_id', $message['id'])->exists();
+        if ($exists) {
+            return;
+        }
+
+        WhatsappMessage::create([
+            'customer_id' => $customer->id,
+            'direction' => 'in',
+            'type' => $type,
+            'body' => $body,
+            'media_type' => $mediaType,
+            'media_id' => $mediaId,
+            'media_path' => $mediaPath,
+            'meta_message_id' => $message['id'] ?? null,
+            'status' => 'delivered',
+            'meta_payload' => $message,
+        ]);
+
+        // Opt-out: customer asks to stop receiving messages.
+        $text = trim((string) $body);
+        if ($type === 'text' && in_array(mb_strtolower($text), ['إيقاف', 'ايقاف', 'stop', 'unsubscribe'], true)) {
+            $customer->update(['consent_revoked_at' => now(), 'marketing_consent_at' => null]);
+        }
+    }
+
+    private function handleStatus(array $status): void
+    {
+        $message = WhatsappMessage::where('meta_message_id', $status['id'] ?? '')->first();
+        if (! $message) {
+            return;
+        }
+
+        $map = ['sent' => 'sent', 'delivered' => 'delivered', 'read' => 'read', 'failed' => 'failed'];
+        $new = $map[strtolower($status['status'] ?? '')] ?? null;
+        if ($new) {
+            $message->update(['status' => $new]);
+        }
+    }
+
+    private function downloadAndStore(string $mediaId, string $mediaType): ?string
+    {
+        try {
+            $download = (new MetaClient)->downloadMedia($mediaId);
+            $ext = match ($download['mime']) {
+                'audio/ogg' => 'ogg',
+                'audio/mpeg' => 'mp3',
+                'audio/mp4' => 'm4a',
+                'image/jpeg' => 'jpg',
+                'image/png' => 'png',
+                'video/mp4' => 'mp4',
+                default => 'bin',
+            };
+            $path = 'whatsapp-media/'.uniqid('in_', true).'.'.$ext;
+            Storage::disk('local')->put($path, $download['contents']);
+
+            return $path;
+        } catch (\Throwable $e) {
+            Log::warning('Failed to download inbound media', ['media_id' => $mediaId, 'error' => $e->getMessage()]);
+
+            return null;
+        }
+    }
+
+    private function normalizePhone(string $phone): string
+    {
+        $phone = preg_replace('/\D/', '', $phone);
+
+        return $phone === '' ? '' : '+'.$phone;
+    }
+}

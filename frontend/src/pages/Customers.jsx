@@ -1,0 +1,297 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import api, { errorMessage, listOf, payloadOf } from '../lib/api'
+import { formatNumber } from '../lib/format'
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  Input,
+  Label,
+  LoadingState,
+  Modal,
+  PageHeader,
+  Spinner,
+} from '../components/ui'
+
+const emptyForm = { name: '', phone: '', city: '', notes: '' }
+
+export default function Customers() {
+  const [customers, setCustomers] = useState([])
+  const [meta, setMeta] = useState(null)
+  const [search, setSearch] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [modalOpen, setModalOpen] = useState(false)
+  const [editing, setEditing] = useState(null)
+  const [form, setForm] = useState(emptyForm)
+  const [saving, setSaving] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const fileRef = useRef(null)
+
+  const load = async (page = 1, q = search) => {
+    setLoading(true)
+    setError('')
+    try {
+      const res = await api.get('/customers', { params: { page, per_page: 25, search: q || undefined } })
+      const data = payloadOf(res)
+      setCustomers(listOf(data))
+      setMeta(data?.meta ?? null)
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    load(1, '')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const onSearch = (e) => {
+    e.preventDefault()
+    load(1, search)
+  }
+
+  const openAdd = () => {
+    setEditing(null)
+    setForm(emptyForm)
+    setModalOpen(true)
+  }
+
+  const openEdit = (customer) => {
+    setEditing(customer)
+    setForm({
+      name: customer.name || '',
+      phone: customer.phone || '',
+      city: customer.city || '',
+      notes: customer.notes || '',
+    })
+    setModalOpen(true)
+  }
+
+  const save = async (e) => {
+    e.preventDefault()
+    setSaving(true)
+    setError('')
+    try {
+      if (editing) {
+        await api.put(`/customers/${editing.id}`, form)
+        setNotice('تم تحديث العميل.')
+      } else {
+        await api.post('/customers', form)
+        setNotice('تمت إضافة العميل.')
+      }
+      setModalOpen(false)
+      load(meta?.current_page || 1)
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const remove = async (customer) => {
+    if (!window.confirm(`حذف العميل "${customer.name}"؟`)) return
+    try {
+      await api.delete(`/customers/${customer.id}`)
+      setNotice('تم حذف العميل.')
+      load(meta?.current_page || 1)
+    } catch (err) {
+      setError(errorMessage(err))
+    }
+  }
+
+  const toggleConsent = async (customer) => {
+    try {
+      await api.post(`/customers/${customer.id}/consent`, { revoked: !customer.consent_revoked_at })
+      setNotice(customer.consent_revoked_at ? 'تمت إعادة تفعيل استلام الرسائل.' : 'تم إيقاف استلام الرسائل لهذا العميل.')
+      load(meta?.current_page || 1)
+    } catch (err) {
+      setError(errorMessage(err))
+    }
+  }
+
+  const importCsv = async (e) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    setImporting(true)
+    setError('')
+    try {
+      const formData = new FormData()
+      formData.append('file', file)
+      const res = await api.post('/customers/import', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      })
+      setNotice(payloadOf(res)?.message || 'تم الاستيراد.')
+      load(1)
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setImporting(false)
+      e.target.value = ''
+    }
+  }
+
+  const exportCsv = async () => {
+    const res = await api.get('/customers/export', { responseType: 'blob' })
+    const url = window.URL.createObjectURL(new Blob([res.data]))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'customers.csv'
+    a.click()
+    window.URL.revokeObjectURL(url)
+  }
+
+  const total = useMemo(() => meta?.total ?? customers.length, [meta, customers.length])
+
+  return (
+    <div>
+      <PageHeader
+        title="العملاء"
+        subtitle={`${formatNumber(total)} عميل — أضف عميلاً أو استورد قائمة CSV (الاسم، الجوال، المدينة)`}
+        action={
+          <div className="flex gap-2">
+            <Button variant="secondary" onClick={exportCsv}>
+              ⬇️ تصدير CSV
+            </Button>
+            <Button variant="secondary" onClick={() => fileRef.current?.click()} disabled={importing}>
+              {importing ? <Spinner className="h-4 w-4" /> : '⬆️ استيراد CSV'}
+            </Button>
+            <input ref={fileRef} type="file" accept=".csv,.txt" className="hidden" onChange={importCsv} />
+            <Button onClick={openAdd}>+ إضافة عميل</Button>
+          </div>
+        }
+      />
+
+      {notice && (
+        <div className="mb-4">
+          <Alert type="success">{notice}</Alert>
+        </div>
+      )}
+      {error && (
+        <div className="mb-4">
+          <Alert>{error}</Alert>
+        </div>
+      )}
+
+      <form onSubmit={onSearch} className="mb-4 flex gap-2">
+        <Input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="ابحث بالاسم أو الجوال أو المدينة..."
+        />
+        <Button type="submit" variant="secondary">
+          بحث
+        </Button>
+      </form>
+
+      <Card>
+        {loading ? (
+          <LoadingState />
+        ) : customers.length === 0 ? (
+          <EmptyState
+            title="لا يوجد عملاء بعد"
+            subtitle="أضف أول عميل أو استورد ملف CSV بأسماء وأرقام عملائك."
+            action={<Button onClick={openAdd}>+ إضافة عميل</Button>}
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-stone-100 text-right text-xs text-stone-400">
+                  <th className="px-5 py-3 font-bold">الاسم</th>
+                  <th className="px-5 py-3 font-bold">الجوال</th>
+                  <th className="px-5 py-3 font-bold">المدينة</th>
+                  <th className="px-5 py-3 font-bold">يستقبل الرسائل</th>
+                  <th className="px-5 py-3 font-bold">إجراءات</th>
+                </tr>
+              </thead>
+              <tbody>
+                {customers.map((customer) => (
+                  <tr key={customer.id} className="border-b border-stone-50 last:border-0 hover:bg-stone-50/60">
+                    <td className="px-5 py-3 font-bold text-stone-900">{customer.name}</td>
+                    <td className="px-5 py-3 text-stone-600" dir="ltr">
+                      {customer.phone}
+                    </td>
+                    <td className="px-5 py-3 text-stone-600">{customer.city || '—'}</td>
+                    <td className="px-5 py-3">
+                      <button onClick={() => toggleConsent(customer)} title="تغيير حالة الاستلام">
+                        <Badge color={customer.consent_revoked_at ? 'red' : 'green'}>
+                          {customer.consent_revoked_at ? 'متوقف' : 'مفعّل'}
+                        </Badge>
+                      </button>
+                    </td>
+                    <td className="px-5 py-3">
+                      <div className="flex gap-2">
+                        <Button variant="secondary" size="sm" onClick={() => openEdit(customer)}>
+                          تعديل
+                        </Button>
+                        <Button variant="danger" size="sm" onClick={() => remove(customer)}>
+                          حذف
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {meta && meta.last_page > 1 && (
+          <div className="flex items-center justify-between border-t border-stone-100 px-5 py-3 text-sm text-stone-500">
+            <span>
+              الصفحة {meta.current_page} من {meta.last_page}
+            </span>
+            <div className="flex gap-2">
+              <Button variant="secondary" size="sm" disabled={meta.current_page <= 1} onClick={() => load(meta.current_page - 1)}>
+                السابق
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={meta.current_page >= meta.last_page}
+                onClick={() => load(meta.current_page + 1)}
+              >
+                التالي
+              </Button>
+            </div>
+          </div>
+        )}
+      </Card>
+
+      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editing ? 'تعديل العميل' : 'إضافة عميل'}>
+        <form onSubmit={save} className="space-y-4">
+          <div>
+            <Label>الاسم</Label>
+            <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+          </div>
+          <div>
+            <Label>الجوال</Label>
+            <Input
+              value={form.phone}
+              onChange={(e) => setForm({ ...form, phone: e.target.value })}
+              dir="ltr"
+              placeholder="+9665xxxxxxxx"
+              required
+            />
+          </div>
+          <div>
+            <Label>المدينة</Label>
+            <Input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
+          </div>
+          <div>
+            <Label>ملاحظات</Label>
+            <Input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+          </div>
+          <Button type="submit" disabled={saving} className="w-full">
+            {saving ? 'جاري الحفظ...' : 'حفظ'}
+          </Button>
+        </form>
+      </Modal>
+    </div>
+  )
+}

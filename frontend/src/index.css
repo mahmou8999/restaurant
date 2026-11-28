@@ -1,0 +1,45 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html {
+  font-family: 'Tajawal', 'Segoe UI', system-ui, sans-serif;
+}
+
+body {
+  background-color: #faf8f4;
+  color: #1c1917;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background-color: #a7f3d0;
+}
+
+input, select, textarea {
+  font-family: inherit;
+}
+
+/* Slim scrollbars for chat + lists */
+.thin-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: #d6d3d1;
+  border-radius: 999px;
+}
+.thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Chat bubbles */
+.bubble-out {
+  background: #dcfce7;
+  border-bottom-left-radius: 1rem;
+}
+.bubble-in {
+  background: #ffffff;
+  border: 1px solid #e7e5e4;
+  border-bottom-right-radius: 1rem;
+}

@@ -1,0 +1,6 @@
+backend/.env
+backend/database/database.sqlite
+backend/storage/logs/*.log
+frontend/.env
+frontend/.env.local
+.DS_Store

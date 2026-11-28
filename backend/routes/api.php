@@ -1,0 +1,48 @@
+<?php
+
+use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\ConversationController;
+use App\Http\Controllers\Api\V1\CustomerController;
+use App\Http\Controllers\Api\V1\DashboardController;
+use App\Http\Controllers\Api\V1\MetaWebhookController;
+use App\Http\Controllers\Api\V1\SendController;
+use App\Http\Controllers\Api\V1\SettingsController;
+use App\Http\Controllers\Api\V1\TemplateController;
+use Illuminate\Support\Facades\Route;
+
+Route::prefix('v1')->group(function () {
+    // Public: auth + Meta webhook.
+    Route::post('auth/login', [AuthController::class, 'login']);
+    Route::post('auth/register', [AuthController::class, 'register']);
+    Route::get('webhooks/meta', [MetaWebhookController::class, 'verify']);
+    Route::post('webhooks/meta', [MetaWebhookController::class, 'receive']);
+
+    Route::middleware('auth:sanctum')->group(function () {
+        Route::post('auth/logout', [AuthController::class, 'logout']);
+        Route::get('auth/me', [AuthController::class, 'me']);
+
+        Route::get('dashboard', [DashboardController::class, 'index']);
+
+        Route::get('customers/export', [CustomerController::class, 'export']);
+        Route::post('customers/import', [CustomerController::class, 'import']);
+        Route::post('customers/{customer}/consent', [CustomerController::class, 'consent']);
+        Route::apiResource('customers', CustomerController::class);
+        Route::get('customers/{customer}/messages', [CustomerController::class, 'messages']);
+
+        Route::apiResource('templates', TemplateController::class);
+
+        Route::post('sends/preview', [SendController::class, 'preview']);
+        Route::get('sends', [SendController::class, 'index']);
+        Route::post('sends', [SendController::class, 'store']);
+        Route::get('sends/{send}', [SendController::class, 'show']);
+
+        Route::get('conversations', [ConversationController::class, 'index']);
+        Route::get('conversations/{customer}', [ConversationController::class, 'show']);
+        Route::post('conversations/{customer}/messages', [ConversationController::class, 'reply']);
+        Route::get('media/{message}', [ConversationController::class, 'media']);
+
+        Route::get('settings/whatsapp', [SettingsController::class, 'whatsapp']);
+        Route::put('settings/whatsapp', [SettingsController::class, 'updateWhatsapp']);
+        Route::post('settings/whatsapp/test', [SettingsController::class, 'testWhatsapp']);
+    });
+});

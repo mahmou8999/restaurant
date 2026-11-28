@@ -1,0 +1,310 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import api, { errorMessage, listOf, payloadOf } from '../lib/api'
+import { TEMPLATE_VARIABLE_LABELS, costPreview, formatMoney, formatNumber, highlightVariables } from '../lib/format'
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  EmptyState,
+  Input,
+  Label,
+  LoadingState,
+  PageHeader,
+  Spinner,
+} from '../components/ui'
+
+export default function Send() {
+  const navigate = useNavigate()
+  const [templates, setTemplates] = useState([])
+  const [customers, setCustomers] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [selectedTemplate, setSelectedTemplate] = useState(null)
+  const [variables, setVariables] = useState({})
+  const [selectedIds, setSelectedIds] = useState(new Set())
+  const [selectAll, setSelectAll] = useState(false)
+  const [search, setSearch] = useState('')
+  const [sending, setSending] = useState(false)
+
+  useEffect(() => {
+    Promise.all([
+      api.get('/templates'),
+      api.get('/customers', { params: { receivable: 1, per_page: 1000 } }),
+    ])
+      .then(([tRes, cRes]) => {
+        const tList = listOf(payloadOf(tRes)).filter((t) => t.status === 'active')
+        setTemplates(tList)
+        if (tList[0]) setSelectedTemplate(tList[0])
+        const cData = payloadOf(cRes)
+        setCustomers(listOf(cData))
+      })
+      .catch((err) => setError(errorMessage(err)))
+      .finally(() => setLoading(false))
+  }, [])
+
+  const filteredCustomers = useMemo(() => {
+    const q = search.trim()
+    if (!q) return customers
+    return customers.filter(
+      (c) => c.name.includes(q) || c.phone.includes(q) || (c.city || '').includes(q),
+    )
+  }, [customers, search])
+
+  const recipientCount = selectAll ? customers.length : selectedIds.size
+  const preview = costPreview(recipientCount)
+
+  const templateVariables = selectedTemplate?.variables || []
+  const variableLabels =
+    TEMPLATE_VARIABLE_LABELS[selectedTemplate?.meta_template_name] || templateVariables.map((v) => `المتغير ${v}`)
+
+  const toggleCustomer = (id) => {
+    setSelectAll(false)
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const toggleAllVisible = () => {
+    setSelectAll(false)
+    const visibleIds = filteredCustomers.map((c) => c.id)
+    const allVisibleSelected = visibleIds.every((id) => selectedIds.has(id))
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (allVisibleSelected) visibleIds.forEach((id) => next.delete(id))
+      else visibleIds.forEach((id) => next.add(id))
+      return next
+    })
+  }
+
+  const send = async () => {
+    if (!selectedTemplate) return
+    if (recipientCount === 0) {
+      setError('اختر عميلاً واحداً على الأقل.')
+      return
+    }
+    // Ensure every declared variable has a value.
+    for (const v of templateVariables) {
+      if (!String(variables[v] ?? '').trim()) {
+        setError(`أدخل قيمة المتغير {{${v}}} قبل الإرسال.`)
+        return
+      }
+    }
+    setError('')
+    setSending(true)
+    try {
+      const res = await api.post('/sends', {
+        template_id: selectedTemplate.id,
+        variables,
+        all: selectAll,
+        customer_ids: selectAll ? undefined : [...selectedIds],
+      })
+      const batch = payloadOf(res)
+      navigate(`/sends/${batch.id}`)
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setSending(false)
+    }
+  }
+
+  if (loading) return <LoadingState />
+  if (templates.length === 0) {
+    return (
+      <Card>
+        <EmptyState title="لا توجد قوالب مفعّلة" subtitle="فعّل قالباً خدمياً من صفحة القوالب أولاً." />
+      </Card>
+    )
+  }
+
+  return (
+    <div>
+      <PageHeader
+        title="إرسال رسالة"
+        subtitle="اختر قالباً خدمياً، املأ بياناته، حدد العملاء، ثم أرسل — تصل الرسالة عبر واتساب الرسمي."
+      />
+      {error && (
+        <div className="mb-4">
+          <Alert>{error}</Alert>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+        <div className="space-y-5 lg:col-span-2">
+          {/* Step 1: template */}
+          <Card>
+            <CardHeader title="1 — اختر القالب" subtitle="قوالب خدمية معتمدة من Meta" />
+            <div className="grid grid-cols-1 gap-3 p-5 sm:grid-cols-2">
+              {templates.map((template) => (
+                <button
+                  key={template.id}
+                  onClick={() => {
+                    setSelectedTemplate(template)
+                    setVariables({})
+                  }}
+                  className={`rounded-2xl border-2 p-4 text-right transition-all ${
+                    selectedTemplate?.id === template.id
+                      ? 'border-brand-600 bg-brand-50/60 shadow-sm'
+                      : 'border-stone-200 bg-white hover:border-stone-300'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-stone-900">{template.name}</span>
+                    <Badge color="blue">خدمية</Badge>
+                  </div>
+                  <p className="mt-2 text-sm leading-relaxed text-stone-600">
+                    <span dangerouslySetInnerHTML={{ __html: highlightVariables(template.body) }} />
+                  </p>
+                </button>
+              ))}
+            </div>
+          </Card>
+
+          {/* Step 2: variables */}
+          {selectedTemplate && templateVariables.length > 0 && (
+            <Card>
+              <CardHeader title="2 — بيانات الرسالة" subtitle={`املأ متغيرات قالب «${selectedTemplate.name}»`} />
+              <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2">
+                {templateVariables.map((v, i) => (
+                  <div key={v}>
+                    <Label>
+                      {variableLabels[i] || `المتغير ${v}`} <span className="text-amber-600" dir="ltr">{`{{${v}}}`}</span>
+                    </Label>
+                    <Input
+                      value={variables[v] || ''}
+                      onChange={(e) => setVariables({ ...variables, [v]: e.target.value })}
+                      placeholder={variableLabels[i] || ''}
+                    />
+                  </div>
+                ))}
+              </div>
+              {selectedTemplate.meta_template_name === 'daily_offer_ar' && (
+                <p className="px-5 pb-4 text-xs text-stone-400">
+                  مثال: اسم الشركة «التنمية» والسعر «25» — تصل الرسالة: «عرض اليوم: التنمية — السعر 25 ريال.»
+                </p>
+              )}
+            </Card>
+          )}
+
+          {/* Step 3: recipients */}
+          <Card>
+            <CardHeader
+              title="3 — حدد العملاء"
+              subtitle="يتم الإرسال فقط للعملاء الذين لم يطلبوا إيقاف الرسائل"
+              action={
+                <div className="flex gap-2">
+                  <Button
+                    variant={selectAll ? 'primary' : 'secondary'}
+                    size="sm"
+                    onClick={() => {
+                      setSelectAll(!selectAll)
+                      setSelectedIds(new Set())
+                    }}
+                  >
+                    {selectAll ? '✓ تم اختيار الكل' : 'اختيار الكل'}
+                  </Button>
+                  <Button variant="secondary" size="sm" onClick={toggleAllVisible}>
+                    تحديد الظاهر
+                  </Button>
+                </div>
+              }
+            />
+            <div className="border-b border-stone-100 px-5 py-3">
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="ابحث بالاسم أو الجوال..."
+              />
+            </div>
+            <div className="max-h-96 overflow-y-auto thin-scroll">
+              {filteredCustomers.length === 0 ? (
+                <EmptyState title="لا يوجد عملاء مطابقون" subtitle="جرّب بحثاً آخر أو أضف عملاء من صفحة العملاء." />
+              ) : (
+                <ul className="divide-y divide-stone-50">
+                  {filteredCustomers.map((customer) => {
+                    const checked = selectAll || selectedIds.has(customer.id)
+                    return (
+                      <li key={customer.id}>
+                        <label className="flex cursor-pointer items-center gap-3 px-5 py-3 hover:bg-stone-50/70">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleCustomer(customer.id)}
+                            className="h-4 w-4 accent-emerald-700"
+                          />
+                          <span className="flex-1">
+                            <span className="block font-bold text-stone-900">{customer.name}</span>
+                            <span className="block text-xs text-stone-500" dir="ltr">
+                              {customer.phone}
+                              {customer.city ? ` · ${customer.city}` : ''}
+                            </span>
+                          </span>
+                        </label>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </div>
+          </Card>
+        </div>
+
+        {/* Summary / cost preview */}
+        <div className="lg:sticky lg:top-6 lg:self-start">
+          <Card className="p-5">
+            <h3 className="text-base font-bold text-stone-900">ملخص الإرسال</h3>
+            <dl className="mt-4 space-y-3 text-sm">
+              <div className="flex justify-between">
+                <dt className="text-stone-500">القالب</dt>
+                <dd className="font-bold text-stone-900">{selectedTemplate?.name || '—'}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-stone-500">عدد المستلمين</dt>
+                <dd className="font-bold text-stone-900">{formatNumber(recipientCount)}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-stone-500">سعر الرسالة</dt>
+                <dd className="font-bold text-stone-900">0.0401 ريال</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-stone-500">المجموع الفرعي</dt>
+                <dd className="font-bold text-stone-900">{formatMoney(preview.subtotal)}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-stone-500">الضريبة (15%)</dt>
+                <dd className="font-bold text-stone-900">{formatMoney(preview.vat)}</dd>
+              </div>
+              <div className="flex justify-between border-t border-stone-100 pt-3 text-base">
+                <dt className="font-bold text-stone-900">الإجمالي</dt>
+                <dd className="font-extrabold text-brand-700">{formatMoney(preview.total)}</dd>
+              </div>
+            </dl>
+            <Button
+              onClick={send}
+              disabled={sending || recipientCount === 0}
+              className="mt-5 w-full"
+              size="lg"
+            >
+              {sending ? (
+                <>
+                  <Spinner className="h-4 w-4 border-white border-t-amber-300" /> جاري الإرسال...
+                </>
+              ) : (
+                `إرسال إلى ${formatNumber(recipientCount)} عميل`
+              )}
+            </Button>
+            <p className="mt-3 text-center text-xs leading-relaxed text-stone-400">
+              الإرسال عبر واتساب الرسمي (Meta) — لا يوجد حد يومي. إذا تجاوزت التكلفة حد الـ 50 ريال
+              الشهري، سيرفض النظام الإرسال تلقائياً.
+            </p>
+          </Card>
+        </div>
+      </div>
+    </div>
+  )
+}
