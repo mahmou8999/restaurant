@@ -1,3 +1,5 @@
+import { FiInbox } from 'react-icons/fi'
+
 export function Card({ className = '', children }) {
   return (
     <div className={`rounded-2xl border border-stone-200/70 bg-white shadow-card ${className}`}>
@@ -44,7 +46,7 @@ export function Button({ variant = 'primary', size = 'md', className = '', disab
 }
 
 const badgeStyles = {
-  green: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20',
+  green: 'bg-success-50 text-success-700 ring-success-600/20',
   amber: 'bg-amber-50 text-amber-700 ring-amber-600/20',
   red: 'bg-red-50 text-red-700 ring-red-600/20',
   stone: 'bg-stone-100 text-stone-600 ring-stone-500/20',
@@ -114,7 +116,9 @@ export function LoadingState({ text = 'جاري التحميل...' }) {
 export function EmptyState({ title, subtitle, action }) {
   return (
     <div className="flex flex-col items-center justify-center gap-2 px-6 py-14 text-center">
-      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-stone-100 text-2xl">📭</div>
+      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-stone-100 text-stone-400">
+        <FiInbox size={26} />
+      </div>
       <p className="mt-1 text-base font-bold text-stone-800">{title}</p>
       {subtitle && <p className="max-w-sm text-sm text-stone-500">{subtitle}</p>}
       {action && <div className="mt-3">{action}</div>}
@@ -125,7 +129,7 @@ export function EmptyState({ title, subtitle, action }) {
 export function Alert({ type = 'error', children }) {
   const styles = {
     error: 'border-red-200 bg-red-50 text-red-800',
-    success: 'border-emerald-200 bg-emerald-50 text-emerald-800',
+    success: 'border-success-200 bg-success-50 text-success-800',
     info: 'border-sky-200 bg-sky-50 text-sky-800',
     warning: 'border-amber-200 bg-amber-50 text-amber-800',
   }
@@ -155,7 +159,7 @@ export function StatCard({ label, value, sub, icon, accent = 'bg-brand-50 text-b
           <p className="mt-1.5 text-3xl font-extrabold tracking-tight text-stone-900">{value}</p>
           {sub && <p className="mt-1 text-xs font-medium text-stone-400">{sub}</p>}
         </div>
-        <div className={`flex h-11 w-11 items-center justify-center rounded-xl text-xl ${accent}`}>
+        <div className={`flex h-11 w-11 items-center justify-center rounded-xl ${accent}`}>
           {icon}
         </div>
       </div>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { FiCheck, FiMic, FiPause, FiPlay } from 'react-icons/fi'
 import api, { errorMessage, listOf, payloadOf } from '../lib/api'
 import { formatTime } from '../lib/format'
 import { Alert, Button, Card, EmptyState, Input, LoadingState, PageHeader, Spinner } from '../components/ui'
@@ -37,7 +38,17 @@ function VoiceNote({ messageId, label }) {
       onClick={play}
       className="inline-flex items-center gap-2 rounded-full bg-white/70 px-3 py-1.5 text-sm font-bold text-stone-700 ring-1 ring-stone-200 hover:bg-white"
     >
-      {loading ? <Spinner className="h-4 w-4" /> : playing ? '⏸ إيقاف' : '▶️ تشغيل'}
+      {loading ? (
+        <Spinner className="h-4 w-4" />
+      ) : playing ? (
+        <>
+          <FiPause size={15} /> إيقاف
+        </>
+      ) : (
+        <>
+          <FiPlay size={15} /> تشغيل
+        </>
+      )}
       <span>{label || 'رسالة صوتية'}</span>
       {error && <span className="text-red-600">تعذر التشغيل</span>}
     </button>
@@ -209,7 +220,7 @@ export default function Conversations() {
                     {activeCustomer.phone}
                   </p>
                 </div>
-                <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700">
+                <span className="rounded-full bg-success-50 px-2.5 py-1 text-xs font-bold text-success-700">
                   واتساب رسمي
                 </span>
               </div>
@@ -234,9 +245,23 @@ export default function Conversations() {
                           ) : (
                             <p className="whitespace-pre-wrap leading-relaxed text-stone-800">{message.body}</p>
                           )}
-                          <p className="mt-1 text-left text-[11px] text-stone-400" dir="ltr">
+                          <p className="mt-1 flex items-center gap-0.5 text-left text-[11px] text-stone-400" dir="ltr">
                             {formatTime(message.created_at)}
-                            {out && message.status === 'read' ? ' ✓✓' : out && message.status === 'delivered' ? ' ✓✓' : out ? ' ✓' : ''}
+                            {out && message.status === 'read' ? (
+                              <span className="ms-1 flex items-center text-sky-500">
+                                <FiCheck size={13} />
+                                <FiCheck size={13} className="-ms-1.5" />
+                              </span>
+                            ) : out && message.status === 'delivered' ? (
+                              <span className="ms-1 flex items-center">
+                                <FiCheck size={13} />
+                                <FiCheck size={13} className="-ms-1.5" />
+                              </span>
+                            ) : out ? (
+                              <FiCheck size={13} className="ms-1" />
+                            ) : (
+                              ''
+                            )}
                           </p>
                         </div>
                       </div>
@@ -249,7 +274,9 @@ export default function Conversations() {
               <div className="border-t border-stone-100 p-3">
                 {audioFile && (
                   <div className="mb-2 flex items-center justify-between rounded-xl bg-amber-50 px-3 py-2 text-sm">
-                    <span className="font-bold text-amber-800">🎙️ {audioFile.name}</span>
+                    <span className="flex items-center gap-1.5 font-bold text-amber-800">
+                      <FiMic size={15} /> {audioFile.name}
+                    </span>
                     <div className="flex gap-2">
                       <Button size="sm" onClick={sendAudio} disabled={sending}>
                         إرسال الصوتية
@@ -262,7 +289,7 @@ export default function Conversations() {
                 )}
                 <form onSubmit={sendText} className="flex gap-2">
                   <Button type="button" variant="secondary" onClick={() => fileRef.current?.click()} title="إرسال رسالة صوتية">
-                    🎙️
+                    <FiMic size={17} />
                   </Button>
                   <input
                     ref={fileRef}

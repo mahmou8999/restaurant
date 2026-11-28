@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { FiArrowLeft, FiCheck, FiDollarSign, FiSend, FiUsers } from 'react-icons/fi'
 import api, { errorMessage, listOf, payloadOf } from '../lib/api'
 import { formatDate, formatMoney, formatNumber } from '../lib/format'
 import {
@@ -40,16 +41,18 @@ export default function Dashboard() {
         subtitle="نظرة سريعة على عملاء المطعم ورسائل واتساب هذا الشهر"
         action={
           <Link to="/send">
-            <Button>📤 إرسال رسالة جديدة</Button>
+            <Button>
+              <FiSend size={16} /> إرسال رسالة جديدة
+            </Button>
           </Link>
         }
       />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="إجمالي العملاء" value={formatNumber(data.customers_total)} sub={`${formatNumber(data.customers_receivable)} يستقبلون الرسائل`} icon="👥" />
-        <StatCard label="رسائل مرسلة هذا الشهر" value={formatNumber(data.sent_this_month)} sub="رسائل خدمية عبر واتساب الرسمي" icon="📨" accent="bg-sky-50 text-sky-700" />
-        <StatCard label="تم تسليمها / قراءتها" value={`${formatNumber(data.delivered_this_month)} / ${formatNumber(data.read_this_month)}`} sub="حالة التسليم والقراءة" icon="✓✓" accent="bg-emerald-50 text-emerald-700" />
-        <StatCard label="التكلفة هذا الشهر" value={formatMoney(data.cost_this_month_sar)} sub={`من حد ${formatMoney(data.monthly_cap_sar)} شهرياً`} icon="💰" accent="bg-amber-50 text-amber-700" />
+        <StatCard label="إجمالي العملاء" value={formatNumber(data.customers_total)} sub={`${formatNumber(data.customers_receivable)} يستقبلون الرسائل`} icon={<FiUsers size={20} />} />
+        <StatCard label="رسائل مرسلة هذا الشهر" value={formatNumber(data.sent_this_month)} sub="رسائل خدمية عبر واتساب الرسمي" icon={<FiSend size={20} />} accent="bg-sky-50 text-sky-700" />
+        <StatCard label="تم تسليمها / قراءتها" value={`${formatNumber(data.delivered_this_month)} / ${formatNumber(data.read_this_month)}`} sub="حالة التسليم والقراءة" icon={<span className="flex items-center"><FiCheck size={14} /><FiCheck size={14} className="-ms-1.5" /></span>} accent="bg-success-50 text-success-700" />
+        <StatCard label="التكلفة هذا الشهر" value={formatMoney(data.cost_this_month_sar)} sub={`من حد ${formatMoney(data.monthly_cap_sar)} شهرياً`} icon={<FiDollarSign size={20} />} accent="bg-amber-50 text-amber-700" />
       </div>
 
       <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -73,8 +76,8 @@ export default function Dashboard() {
           <h3 className="text-base font-bold text-stone-900">رسائل واردة هذا الشهر</h3>
           <p className="mt-1.5 text-3xl font-extrabold text-stone-900">{formatNumber(data.inbound_this_month)}</p>
           <p className="mt-1 text-sm text-stone-500">رسالة من العملاء (نصوص وملاحظات صوتية)</p>
-          <Link to="/conversations" className="mt-3 inline-block text-sm font-bold text-brand-700 hover:text-brand-800">
-            فتح المحادثات ←
+          <Link to="/conversations" className="mt-3 inline-flex items-center gap-1.5 text-sm font-bold text-brand-700 hover:text-brand-800">
+            فتح المحادثات <FiArrowLeft size={15} />
           </Link>
         </Card>
 

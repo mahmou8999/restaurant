@@ -7,13 +7,13 @@ html {
 }
 
 body {
-  background-color: #faf8f4;
-  color: #1c1917;
+  background-color: #f7f8fb;
+  color: #242437;
   -webkit-font-smoothing: antialiased;
 }
 
 ::selection {
-  background-color: #a7f3d0;
+  background-color: #e4e0ff;
 }
 
 input, select, textarea {
@@ -35,7 +35,7 @@ input, select, textarea {
 
 /* Chat bubbles */
 .bubble-out {
-  background: #dcfce7;
+  background: #e4e0ff;
   border-bottom-left-radius: 1rem;
 }
 .bubble-in {

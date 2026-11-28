@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { FiDownload, FiUpload } from 'react-icons/fi'
 import api, { errorMessage, listOf, payloadOf } from '../lib/api'
 import { formatNumber } from '../lib/format'
 import {
@@ -156,10 +157,10 @@ export default function Customers() {
         action={
           <div className="flex gap-2">
             <Button variant="secondary" onClick={exportCsv}>
-              ⬇️ تصدير CSV
+              <FiDownload size={16} /> تصدير CSV
             </Button>
             <Button variant="secondary" onClick={() => fileRef.current?.click()} disabled={importing}>
-              {importing ? <Spinner className="h-4 w-4" /> : '⬆️ استيراد CSV'}
+              {importing ? <Spinner className="h-4 w-4" /> : <><FiUpload size={16} /> استيراد CSV</>}
             </Button>
             <input ref={fileRef} type="file" accept=".csv,.txt" className="hidden" onChange={importCsv} />
             <Button onClick={openAdd}>+ إضافة عميل</Button>

@@ -1,13 +1,22 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import {
+  FiFileText,
+  FiHome,
+  FiLogOut,
+  FiMessageCircle,
+  FiSend,
+  FiSettings,
+  FiUsers,
+} from 'react-icons/fi'
 import { useAuth } from '../context/AuthContext'
 
 const NAV = [
-  { to: '/dashboard', label: 'لوحة التحكم', icon: '🏠' },
-  { to: '/customers', label: 'العملاء', icon: '👥' },
-  { to: '/templates', label: 'القوالب', icon: '📄' },
-  { to: '/send', label: 'إرسال رسالة', icon: '📤' },
-  { to: '/conversations', label: 'المحادثات', icon: '💬' },
-  { to: '/settings', label: 'الإعدادات', icon: '⚙️' },
+  { to: '/dashboard', label: 'لوحة التحكم', icon: FiHome },
+  { to: '/customers', label: 'العملاء', icon: FiUsers },
+  { to: '/templates', label: 'القوالب', icon: FiFileText },
+  { to: '/send', label: 'إرسال رسالة', icon: FiSend },
+  { to: '/conversations', label: 'المحادثات', icon: FiMessageCircle },
+  { to: '/settings', label: 'الإعدادات', icon: FiSettings },
 ]
 
 export default function Layout() {
@@ -24,12 +33,12 @@ export default function Layout() {
       {/* Sidebar (appears on the right in RTL) */}
       <aside className="sticky top-0 flex h-screen w-64 shrink-0 flex-col bg-brand-950 text-white">
         <div className="flex items-center gap-3 px-5 pb-6 pt-6">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-500 text-2xl shadow-sm">
-            🍗
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-500 text-white shadow-sm">
+            <FiMessageCircle size={22} />
           </div>
           <div>
             <p className="text-lg font-extrabold leading-tight">وِصال</p>
-            <p className="text-xs font-medium text-emerald-200/80">نظام واتساب المطعم</p>
+            <p className="text-xs font-medium text-brand-200/80">نظام واتساب المطعم</p>
           </div>
         </div>
 
@@ -42,11 +51,11 @@ export default function Layout() {
                 `flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-bold transition-colors ${
                   isActive
                     ? 'bg-white/10 text-white shadow-sm'
-                    : 'text-emerald-100/70 hover:bg-white/5 hover:text-white'
+                    : 'text-brand-100/70 hover:bg-white/5 hover:text-white'
                 }`
               }
             >
-              <span className="text-lg leading-none">{item.icon}</span>
+              <item.icon size={18} className="shrink-0" />
               {item.label}
             </NavLink>
           ))}
@@ -55,15 +64,16 @@ export default function Layout() {
         <div className="border-t border-white/10 p-4">
           <div className="rounded-xl bg-white/5 px-3.5 py-3">
             <p className="truncate text-sm font-bold">{user?.name || 'المستخدم'}</p>
-            <p className="truncate text-xs text-emerald-200/70" dir="ltr">
+            <p className="truncate text-xs text-brand-200/70" dir="ltr">
               {user?.email || ''}
             </p>
           </div>
           <button
             onClick={handleLogout}
-            className="mt-2 w-full rounded-xl px-3.5 py-2.5 text-right text-sm font-bold text-red-300 transition-colors hover:bg-red-500/10 hover:text-red-200"
+            className="mt-2 flex w-full items-center gap-2 rounded-xl px-3.5 py-2.5 text-right text-sm font-bold text-red-300 transition-colors hover:bg-red-500/10 hover:text-red-200"
           >
-            🚪 تسجيل الخروج
+            <FiLogOut size={16} />
+            تسجيل الخروج
           </button>
         </div>
       </aside>

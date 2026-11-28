@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { FiCheck } from 'react-icons/fi'
 import api, { errorMessage, listOf, payloadOf } from '../lib/api'
 import { TEMPLATE_VARIABLE_LABELS, costPreview, formatMoney, formatNumber, highlightVariables } from '../lib/format'
 import {
@@ -206,7 +207,7 @@ export default function Send() {
                       setSelectedIds(new Set())
                     }}
                   >
-                    {selectAll ? '✓ تم اختيار الكل' : 'اختيار الكل'}
+                    {selectAll ? <><FiCheck size={15} /> تم اختيار الكل</> : 'اختيار الكل'}
                   </Button>
                   <Button variant="secondary" size="sm" onClick={toggleAllVisible}>
                     تحديد الظاهر
@@ -235,7 +236,7 @@ export default function Send() {
                             type="checkbox"
                             checked={checked}
                             onChange={() => toggleCustomer(customer.id)}
-                            className="h-4 w-4 accent-emerald-700"
+                            className="h-4 w-4 accent-brand-600"
                           />
                           <span className="flex-1">
                             <span className="block font-bold text-stone-900">{customer.name}</span>

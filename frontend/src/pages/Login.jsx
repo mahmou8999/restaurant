@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { FiMessageCircle } from 'react-icons/fi'
 import { useAuth } from '../context/AuthContext'
 import { errorMessage } from '../lib/api'
 import { Alert, Button, Input, Label } from '../components/ui'
@@ -30,8 +31,8 @@ export default function Login() {
     <div className="flex min-h-screen items-center justify-center bg-cream px-4">
       <div className="w-full max-w-md">
         <div className="mb-8 text-center">
-          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-3xl bg-amber-500 text-3xl shadow-pop">
-            🍗
+          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-3xl bg-amber-500 text-white shadow-pop">
+            <FiMessageCircle size={30} />
           </div>
           <h1 className="text-3xl font-extrabold tracking-tight text-stone-900">وِصال</h1>
           <p className="mt-1 text-sm font-medium text-stone-500">

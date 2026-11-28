@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { FiCheck, FiZap } from 'react-icons/fi'
 import api, { errorMessage, payloadOf } from '../lib/api'
 import { Alert, Badge, Button, Card, CardHeader, Input, Label, LoadingState, PageHeader, Spinner } from '../components/ui'
 
@@ -126,7 +127,7 @@ export default function Settings() {
             </dl>
           )}
           <Button onClick={test} disabled={testing} variant="secondary" className="mt-4 w-full">
-            {testing ? <Spinner className="h-4 w-4" /> : '🔍 اختبار الاتصال'}
+            {testing ? <Spinner className="h-4 w-4" /> : <><FiZap size={16} /> اختبار الاتصال</>}
           </Button>
           {testResult && (
             <div className="mt-3">
@@ -143,7 +144,7 @@ export default function Settings() {
               {data?.webhook_url || '—'}
             </p>
             <Button variant="secondary" size="sm" onClick={copyWebhook} className="mt-2">
-              {copied ? '✓ تم النسخ' : 'نسخ الرابط'}
+              {copied ? <><FiCheck size={15} /> تم النسخ</> : 'نسخ الرابط'}
             </Button>
           </div>
         </Card>
