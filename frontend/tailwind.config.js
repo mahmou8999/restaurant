@@ -4,7 +4,7 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['Tajawal', 'Segoe UI', 'system-ui', 'sans-serif'],
+        sans: ['Cairo', 'Segoe UI', 'system-ui', 'sans-serif'],
       },
       colors: {
         brand: {
