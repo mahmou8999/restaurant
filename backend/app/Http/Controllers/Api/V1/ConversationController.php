@@ -68,7 +68,7 @@ class ConversationController extends Controller
         $data = $request->validate([
             'type' => ['required', 'string', 'in:text,audio'],
             'body' => ['required_if:type,text', 'nullable', 'string', 'max:4000'],
-            'audio' => ['required_if:type,audio', 'nullable', 'file', 'mimes:m4a,mp3,ogg,opus,wav,aac', 'max:16384'],
+            'audio' => ['required_if:type,audio', 'nullable', 'file', 'mimes:m4a,mp3,ogg,opus,wav,aac,webm,mp4', 'max:16384'],
         ]);
 
         if ($data['type'] === 'audio') {

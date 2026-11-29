@@ -66,8 +66,14 @@ export default function Conversations() {
   const [search, setSearch] = useState('')
   const [reply, setReply] = useState('')
   const [sending, setSending] = useState(false)
-  const [audioFile, setAudioFile] = useState(null)
-  const fileRef = useRef(null)
+  const [isRecording, setIsRecording] = useState(false)
+  const [recordingSecs, setRecordingSecs] = useState(0)
+  const [recorded, setRecorded] = useState(null) // { blob, url, ext }
+  const [recordingError, setRecordingError] = useState('')
+  const recorderRef = useRef(null)
+  const recordChunksRef = useRef([])
+  const recordStreamRef = useRef(null)
+  const recordTimerRef = useRef(null)
   const chatEndRef = useRef(null)
 
   const loadList = async (q = '') => {
@@ -178,17 +184,19 @@ export default function Conversations() {
   }
 
   const sendAudio = async () => {
-    if (!audioFile || !activeId) return
+    if (!recorded || !activeId) return
     setSending(true)
     setError('')
     try {
+      const file = new File([recorded.blob], `voice-note.${recorded.ext}`, { type: recorded.blob.type })
       const formData = new FormData()
       formData.append('type', 'audio')
-      formData.append('audio', audioFile)
+      formData.append('audio', file)
       await api.post(`/conversations/${activeId}/messages`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       })
-      setAudioFile(null)
+      if (recorded.url) window.URL.revokeObjectURL(recorded.url)
+      setRecorded(null)
       await loadChat(activeId, false)
       loadList()
     } catch (err) {
@@ -197,6 +205,105 @@ export default function Conversations() {
       setSending(false)
     }
   }
+
+  // In-browser voice recording (MediaRecorder) — no file picker. Press the
+  // mic to record, press it again (or "إيقاف") to stop, preview, then send.
+  const pickMimeType = () => {
+    const candidates = ['audio/ogg;codecs=opus', 'audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
+    if (typeof MediaRecorder === 'undefined') return ''
+    return candidates.find((t) => MediaRecorder.isTypeSupported(t)) || ''
+  }
+
+  const extForMime = (mime) => {
+    if (mime.includes('ogg')) return 'ogg'
+    if (mime.includes('webm')) return 'webm'
+    if (mime.includes('mp4')) return 'm4a'
+    return 'webm'
+  }
+
+  const formatRecordTime = (s) =>
+    `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
+
+  const stopRecordTracks = () => {
+    if (recordTimerRef.current) {
+      clearInterval(recordTimerRef.current)
+      recordTimerRef.current = null
+    }
+    if (recordStreamRef.current) {
+      recordStreamRef.current.getTracks().forEach((t) => t.stop())
+      recordStreamRef.current = null
+    }
+  }
+
+  const startRecording = async () => {
+    if (!activeId || isRecording) return
+    setRecordingError('')
+    setRecorded(null)
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setRecordingError('المتصفح ده مش بيدعم التسجيل. جرّب متصفح حديث.')
+        return
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      recordStreamRef.current = stream
+      recordChunksRef.current = []
+      const mimeType = pickMimeType()
+      const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
+      recorderRef.current = rec
+      rec.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) recordChunksRef.current.push(e.data)
+      }
+      rec.onstop = () => {
+        const type = rec.mimeType || 'audio/webm'
+        const blob = new Blob(recordChunksRef.current, { type })
+        const url = window.URL.createObjectURL(blob)
+        setRecorded({ blob, url, ext: extForMime(type) })
+        setIsRecording(false)
+        setRecordingSecs(0)
+        stopRecordTracks()
+      }
+      rec.start()
+      setIsRecording(true)
+      setRecordingSecs(0)
+      recordTimerRef.current = setInterval(() => setRecordingSecs((s) => s + 1), 1000)
+    } catch {
+      setRecordingError('تعذّر الوصول للميكروفون. اسمح للمتصفح باستخدام الميكروفون وحاول تاني.')
+    }
+  }
+
+  const stopRecording = () => {
+    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+      recorderRef.current.stop()
+    }
+  }
+
+  const cancelRecording = () => {
+    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+      recorderRef.current.onstop = null
+      recorderRef.current.stop()
+    }
+    stopRecordTracks()
+    setIsRecording(false)
+    setRecordingSecs(0)
+    setRecorded(null)
+  }
+
+  const discardRecorded = () => {
+    if (recorded?.url) window.URL.revokeObjectURL(recorded.url)
+    setRecorded(null)
+  }
+
+  // Release the mic if the user leaves the page mid-recording.
+  useEffect(() => {
+    return () => {
+      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+        recorderRef.current.onstop = null
+        recorderRef.current.stop()
+      }
+      stopRecordTracks()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const closeChat = () => {
     setActiveId(null)
@@ -336,32 +443,50 @@ export default function Conversations() {
               </div>
 
               <div className="border-t border-stone-100 p-3">
-                {audioFile && (
-                  <div className="mb-2 flex items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-sm">
-                    <span className="flex min-w-0 items-center gap-1.5 font-bold text-amber-800">
-                      <FiMic size={15} className="shrink-0" /> <span className="truncate">{audioFile.name}</span>
+                {recordingError && (
+                  <div className="mb-2 rounded-xl bg-red-50 px-3 py-2 text-sm font-bold text-red-700">
+                    {recordingError}
+                  </div>
+                )}
+                {isRecording && (
+                  <div className="mb-2 flex items-center justify-between gap-2 rounded-xl bg-red-50 px-3 py-2 text-sm">
+                    <span className="flex min-w-0 items-center gap-2 font-bold text-red-700">
+                      <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-red-500" />
+                      جارٍ التسجيل... {formatRecordTime(recordingSecs)}
                     </span>
+                    <div className="flex shrink-0 gap-2">
+                      <Button size="sm" onClick={stopRecording}>
+                        إيقاف
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={cancelRecording}>
+                        إلغاء
+                      </Button>
+                    </div>
+                  </div>
+                )}
+                {recorded && !isRecording && (
+                  <div className="mb-2 flex items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-sm">
+                    <audio controls src={recorded.url} className="h-9 min-w-0 flex-1" />
                     <div className="flex shrink-0 gap-2">
                       <Button size="sm" onClick={sendAudio} disabled={sending}>
                         إرسال الصوتية
                       </Button>
-                      <Button size="sm" variant="ghost" onClick={() => setAudioFile(null)}>
+                      <Button size="sm" variant="ghost" onClick={discardRecorded}>
                         إلغاء
                       </Button>
                     </div>
                   </div>
                 )}
                 <form onSubmit={sendText} className="flex gap-2">
-                  <Button type="button" variant="secondary" className="shrink-0" onClick={() => fileRef.current?.click()} title="إرسال رسالة صوتية">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className={`shrink-0 ${isRecording ? 'bg-red-100 text-red-700 ring-red-300' : ''}`}
+                    onClick={isRecording ? stopRecording : startRecording}
+                    title={isRecording ? 'إيقاف التسجيل' : 'تسجيل رسالة صوتية'}
+                  >
                     <FiMic size={17} />
                   </Button>
-                  <input
-                    ref={fileRef}
-                    type="file"
-                    accept="audio/*"
-                    className="hidden"
-                    onChange={(e) => setAudioFile(e.target.files?.[0] || null)}
-                  />
                   <Input
                     value={reply}
                     onChange={(e) => setReply(e.target.value)}
