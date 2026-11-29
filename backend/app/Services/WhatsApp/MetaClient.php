@@ -143,6 +143,114 @@ class MetaClient
     }
 
     /**
+     * Block a WhatsApp user so they can no longer message the business
+     * (and the business can no longer message them). Meta only allows
+     * blocking users who messaged the business in the last 24 hours —
+     * otherwise Meta returns error 131047.
+     */
+    public function blockUser(string $phone): array
+    {
+        $response = $this->request()->post($this->baseUrl().'/block_users', [
+            'messaging_product' => 'whatsapp',
+            'block_users' => [['user' => ltrim($phone, '+')]],
+        ]);
+        $this->throwIfFailed($response);
+
+        return $response->json() ?? [];
+    }
+
+    /** Unblock a previously blocked WhatsApp user. */
+    public function unblockUser(string $phone): array
+    {
+        $response = $this->request()->delete($this->baseUrl().'/block_users', [
+            'messaging_product' => 'whatsapp',
+            'block_users' => [['user' => ltrim($phone, '+')]],
+        ]);
+        $this->throwIfFailed($response);
+
+        return $response->json() ?? [];
+    }
+
+    /** Read the business profile (about, description, profile picture URL, ...). */
+    public function getBusinessProfile(): array
+    {
+        $response = $this->request()->get(
+            $this->baseUrl().'/whatsapp_business_profile?fields=about,address,description,email,profile_picture_url,websites,vertical'
+        );
+        $this->throwIfFailed($response);
+
+        return $response->json() ?? [];
+    }
+
+    /** Update business profile fields (about, description, profile_picture_handle, ...). */
+    public function updateBusinessProfile(array $fields): array
+    {
+        $response = $this->request()->post(
+            $this->baseUrl().'/whatsapp_business_profile',
+            array_merge(['messaging_product' => 'whatsapp'], $fields)
+        );
+        $this->throwIfFailed($response);
+
+        return $response->json() ?? [];
+    }
+
+    /**
+     * Upload a profile picture (JPEG/PNG) via Meta's Resumable Upload API
+     * and return the profile_picture_handle to use in updateBusinessProfile.
+     * Steps: (1) open an upload session on the app, (2) upload the binary
+     * with an OAuth token, (3) return the handle.
+     */
+    public function uploadProfilePicture(string $filePath, string $fileName, string $mimeType): string
+    {
+        $appId = static::resolve('app_id');
+        if (! $appId) {
+            throw new RuntimeException('معرّف تطبيق ميتا (App ID) غير مضبوط. أدخله في .env (WHATSAPP_APP_ID).');
+        }
+        $size = filesize($filePath);
+        if ($size === false || $size <= 0) {
+            throw new RuntimeException('ملف الصورة غير صالح.');
+        }
+
+        // 1. Open the upload session.
+        $session = $this->request()->post(
+            $this->graphBase().'/'.$appId.'/uploads',
+            [
+                'file_name' => $fileName,
+                'file_length' => $size,
+                'file_type' => $mimeType,
+            ]
+        );
+        $this->throwIfFailed($session);
+        $sessionId = $session->json('id');
+        if (! is_string($sessionId) || $sessionId === '') {
+            throw new RuntimeException('تعذّر فتح جلسة رفع الصورة.');
+        }
+
+        // 2. Upload the binary. This call uses an OAuth token (not Bearer)
+        // and a file_offset header.
+        $token = static::resolve('access_token');
+        $contents = file_get_contents($filePath);
+        if ($contents === false) {
+            throw new RuntimeException('تعذّرت قراءة ملف الصورة.');
+        }
+        $upload = Http::withHeaders([
+            'Authorization' => 'OAuth '.$token,
+            'file_offset' => '0',
+        ])
+            ->withBody($contents, $mimeType)
+            ->connectTimeout(10)
+            ->timeout(60)
+            ->post($this->graphBase().'/upload:'.rawurlencode($sessionId));
+        $this->throwIfFailed($upload);
+        $handle = $upload->json('h');
+        if (! is_string($handle) || $handle === '') {
+            throw new RuntimeException('تعذّر رفع الصورة إلى ميتا.');
+        }
+
+        return $handle;
+    }
+
+    /**
      * Submit a template to Meta for approval. Returns Meta's response
      * (includes the template `id`). Requires the
      * `whatsapp_business_management` permission on the access token.

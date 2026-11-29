@@ -88,6 +88,52 @@ class SettingsController extends Controller
         }
     }
 
+    /** Read the WhatsApp business profile (current picture, about, ...). */
+    public function profile(MetaClient $client)
+    {
+        try {
+            return response()->json($client->getBusinessProfile());
+        } catch (Throwable $e) {
+            return response()->json(['error' => $e->getMessage()], 422);
+        }
+    }
+
+    /**
+     * Set the WhatsApp business profile picture from an uploaded logo
+     * (JPEG/PNG, square 640×640 recommended). The image is uploaded to
+     * Meta (Resumable Upload) and the returned handle is applied to the
+     * business profile, so customers see the logo as the chat photo.
+     */
+    public function updateProfilePicture(Request $request, MetaClient $client)
+    {
+        $request->validate([
+            'picture' => ['required', 'file', 'image', 'mimes:jpeg,png,jpg', 'max:5120'],
+        ]);
+
+        $file = $request->file('picture');
+        $path = $file->getRealPath();
+        if ($path === false) {
+            return response()->json(['error' => 'تعذّرت قراءة الصورة.'], 422);
+        }
+
+        try {
+            $handle = $client->uploadProfilePicture(
+                $path,
+                $file->getClientOriginalName(),
+                $file->getMimeType()
+            );
+            $client->updateBusinessProfile(['profile_picture_handle' => $handle]);
+            $profile = $client->getBusinessProfile();
+
+            return response()->json([
+                'message' => 'تم تحديث صورة الملف التجاري.',
+                'profile_picture_url' => $profile['profile_picture_url'] ?? null,
+            ]);
+        } catch (Throwable $e) {
+            return response()->json(['error' => $e->getMessage()], 422);
+        }
+    }
+
     private function mask(?string $value): ?string
     {
         if (! $value) {

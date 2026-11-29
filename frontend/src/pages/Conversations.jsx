@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { FiArrowRight, FiCheck, FiMic, FiPause, FiPlay } from 'react-icons/fi'
+import { FiArrowRight, FiCheck, FiMic, FiPause, FiPlay, FiSlash, FiTrash2 } from 'react-icons/fi'
 import api, { errorMessage, listOf, payloadOf } from '../lib/api'
 import { formatTime } from '../lib/format'
 import { Alert, Button, Card, EmptyState, Input, LoadingState, PageHeader, Spinner } from '../components/ui'
@@ -358,6 +358,38 @@ export default function Conversations() {
     setMessages([])
   }
 
+  // Delete the whole conversation from the system (local copy only —
+  // messages already on the customer's phone are untouched).
+  const deleteChat = async () => {
+    if (!activeCustomer) return
+    if (!window.confirm(`حذف محادثة ${activeCustomer.name || activeCustomer.phone} نهائيًا من النظام؟`)) return
+    try {
+      await api.delete(`/conversations/${activeCustomer.id}`)
+      setCustomers((list) => list.filter((c) => c.id !== activeCustomer.id))
+      closeChat()
+    } catch (err) {
+      setError(errorMessage(err))
+    }
+  }
+
+  // Block / unblock the customer on WhatsApp (Meta). Meta only allows
+  // blocking users who messaged the business in the last 24 hours.
+  const toggleBlock = async () => {
+    if (!activeCustomer) return
+    if (!activeCustomer.blocked && !window.confirm(`حظر ${activeCustomer.name || activeCustomer.phone} على واتساب؟ لن يستطيع مراسلتك ولن تستطيع مراسلته.`)) return
+    const action = activeCustomer.blocked ? 'unblock' : 'block'
+    try {
+      const res = await api.post(`/conversations/${activeCustomer.id}/${action}`)
+      const updated = payloadOf(res)?.customer
+      if (updated) {
+        setActiveCustomer(updated)
+        setCustomers((list) => list.map((c) => (c.id === updated.id ? updated : c)))
+      }
+    } catch (err) {
+      setError(errorMessage(err) || 'تعذّر تنفيذ هذا الإجراء.')
+    }
+  }
+
   const filtered = customers.filter(
     (c) => !search.trim() || c.name.includes(search) || c.phone.includes(search),
   )
@@ -438,9 +470,36 @@ export default function Conversations() {
                     </p>
                   </div>
                 </div>
-                <span className="shrink-0 rounded-full bg-success-50 px-2.5 py-1 text-xs font-bold text-success-700">
-                  واتساب رسمي
-                </span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {activeCustomer.blocked && (
+                    <span className="rounded-full bg-red-50 px-2.5 py-1 text-xs font-bold text-red-700">
+                      محظور
+                    </span>
+                  )}
+                  <button
+                    onClick={toggleBlock}
+                    className={`rounded-lg p-2 transition-colors ${
+                      activeCustomer.blocked
+                        ? 'bg-red-50 text-red-700 hover:bg-red-100'
+                        : 'text-stone-500 hover:bg-sand hover:text-stone-800'
+                    }`}
+                    title={activeCustomer.blocked ? 'إلغاء حظر هذا الرقم' : 'حظر هذا الرقم على واتساب'}
+                    aria-label={activeCustomer.blocked ? 'إلغاء الحظر' : 'حظر'}
+                  >
+                    <FiSlash size={18} />
+                  </button>
+                  <button
+                    onClick={deleteChat}
+                    className="rounded-lg p-2 text-stone-500 transition-colors hover:bg-red-50 hover:text-red-700"
+                    title="حذف المحادثة من النظام"
+                    aria-label="حذف المحادثة"
+                  >
+                    <FiTrash2 size={18} />
+                  </button>
+                  <span className="hidden rounded-full bg-success-50 px-2.5 py-1 text-xs font-bold text-success-700 sm:inline">
+                    واتساب رسمي
+                  </span>
+                </div>
               </div>
 
               <div className="thin-scroll min-h-0 flex-1 space-y-3 overflow-y-auto bg-[#f0ebe3] p-4">
@@ -540,15 +599,17 @@ export default function Conversations() {
                     className={`shrink-0 ${isRecording ? 'bg-red-100 text-red-700 ring-red-300' : ''}`}
                     onClick={isRecording ? stopRecording : startRecording}
                     title={isRecording ? 'إيقاف التسجيل' : 'تسجيل رسالة صوتية'}
+                    disabled={activeCustomer.blocked}
                   >
                     <FiMic size={17} />
                   </Button>
                   <Input
                     value={reply}
                     onChange={(e) => setReply(e.target.value)}
-                    placeholder="اكتب ردك هنا..."
+                    placeholder={activeCustomer.blocked ? 'هذا العميل محظور — ألغِ الحظر للمراسلة' : 'اكتب ردك هنا...'}
+                    disabled={activeCustomer.blocked}
                   />
-                  <Button type="submit" disabled={sending || !reply.trim()} className="shrink-0">
+                  <Button type="submit" disabled={sending || !reply.trim() || activeCustomer.blocked} className="shrink-0">
                     إرسال
                   </Button>
                 </form>

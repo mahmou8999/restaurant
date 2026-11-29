@@ -67,6 +67,9 @@ class ConversationController extends Controller
      */
     public function reply(Request $request, Customer $customer, MetaClient $client)
     {
+        if ($customer->blocked) {
+            return response()->json(['message' => 'هذا العميل محظور. ألغِ الحظر أولًا لإرسال رسائل له.'], 422);
+        }
         $data = $request->validate([
             'type' => ['required', 'string', 'in:text,audio'],
             'body' => ['required_if:type,text', 'nullable', 'string', 'max:4000'],
@@ -124,6 +127,52 @@ class ConversationController extends Controller
         }
 
         return response()->json($message, 201);
+    }
+
+    /**
+     * Delete a whole conversation from the system (all its messages and
+     * their stored media, then the customer record). This only deletes the
+     * local copy — messages already on the customer's phone are untouched.
+     */
+    public function destroy(Customer $customer)
+    {
+        foreach ($customer->messages as $message) {
+            if ($message->media_path) {
+                Storage::disk('local')->delete($message->media_path);
+            }
+        }
+        $customer->messages()->delete();
+        $customer->delete();
+
+        return response()->json(['message' => 'تم حذف المحادثة.']);
+    }
+
+    /**
+     * Block a customer on WhatsApp (Meta). Meta only allows blocking users
+     * who messaged the business in the last 24 hours — otherwise Meta
+     * returns error 131047 and nothing is changed.
+     */
+    public function block(Customer $customer, MetaClient $client)
+    {
+        $result = $client->blockUser($customer->phone);
+        $added = data_get($result, 'block_users.added_users', []);
+        if ($added === []) {
+            $failed = data_get($result, 'block_users.failed_users.0.errors.0', []);
+            $message = $failed['title'] ?? $failed['message'] ?? 'تعذّر حظر هذا الرقم. ميتا تسمح بالحظر فقط لمن راسلك خلال آخر 24 ساعة.';
+            return response()->json(['message' => $message], 422);
+        }
+        $customer->update(['blocked' => true]);
+
+        return response()->json(['message' => 'تم حظر الرقم.', 'customer' => $customer->fresh()]);
+    }
+
+    /** Unblock a previously blocked customer on WhatsApp (Meta). */
+    public function unblock(Customer $customer, MetaClient $client)
+    {
+        $client->unblockUser($customer->phone);
+        $customer->update(['blocked' => false]);
+
+        return response()->json(['message' => 'تم إلغاء حظر الرقم.', 'customer' => $customer->fresh()]);
     }
 
     /** Stream a stored inbound/outbound media file (voice notes, images). */

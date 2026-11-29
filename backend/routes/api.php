@@ -42,10 +42,15 @@ Route::prefix('v1')->group(function () {
         Route::get('conversations/ping', [ConversationController::class, 'ping']);
         Route::get('conversations/{customer}', [ConversationController::class, 'show']);
         Route::post('conversations/{customer}/messages', [ConversationController::class, 'reply']);
+        Route::delete('conversations/{customer}', [ConversationController::class, 'destroy']);
+        Route::post('conversations/{customer}/block', [ConversationController::class, 'block']);
+        Route::post('conversations/{customer}/unblock', [ConversationController::class, 'unblock']);
         Route::get('media/{message}', [ConversationController::class, 'media']);
 
         Route::get('settings/whatsapp', [SettingsController::class, 'whatsapp']);
         Route::put('settings/whatsapp', [SettingsController::class, 'updateWhatsapp']);
         Route::post('settings/whatsapp/test', [SettingsController::class, 'testWhatsapp']);
+        Route::get('settings/whatsapp/profile', [SettingsController::class, 'profile']);
+        Route::post('settings/whatsapp/profile-picture', [SettingsController::class, 'updateProfilePicture']);
     });
 });

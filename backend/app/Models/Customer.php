@@ -8,13 +8,14 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Customer extends Model
 {
     protected $fillable = [
-        'name', 'phone', 'city', 'notes',
+        'name', 'phone', 'city', 'notes', 'blocked',
         'marketing_consent_at', 'consent_revoked_at',
     ];
 
     protected function casts(): array
     {
         return [
+            'blocked' => 'boolean',
             'marketing_consent_at' => 'datetime',
             'consent_revoked_at' => 'datetime',
         ];

@@ -18,6 +18,9 @@ export default function Settings() {
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState(null)
   const [copied, setCopied] = useState(false)
+  const [profile, setProfile] = useState(null)
+  const [profileFile, setProfileFile] = useState(null)
+  const [uploadingPicture, setUploadingPicture] = useState(false)
 
   const load = async () => {
     setLoading(true)
@@ -40,7 +43,41 @@ export default function Settings() {
 
   useEffect(() => {
     load()
+    loadProfile()
   }, [])
+
+  const loadProfile = async () => {
+    try {
+      const res = await api.get('/settings/whatsapp/profile')
+      setProfile(payloadOf(res))
+    } catch {
+      setProfile(null)
+    }
+  }
+
+  // Upload the restaurant logo as the WhatsApp business profile picture.
+  const uploadPicture = async (e) => {
+    e.preventDefault()
+    if (!profileFile) return
+    setUploadingPicture(true)
+    setError('')
+    setNotice('')
+    try {
+      const formData = new FormData()
+      formData.append('picture', profileFile)
+      const res = await api.post('/settings/whatsapp/profile-picture', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      })
+      const payload = payloadOf(res)
+      setNotice(payload?.message || 'تم تحديث صورة الملف التجاري.')
+      setProfileFile(null)
+      loadProfile()
+    } catch (err) {
+      setError(errorMessage(err) || 'تعذّر رفع الصورة.')
+    } finally {
+      setUploadingPicture(false)
+    }
+  }
 
   const save = async (e) => {
     e.preventDefault()
@@ -206,6 +243,43 @@ export default function Settings() {
               {saving ? 'جاري الحفظ...' : 'حفظ الإعدادات'}
             </Button>
           </form>
+        </Card>
+      </div>
+
+      <div className="mt-6">
+        <Card className="p-5">
+          <h3 className="text-base font-bold text-stone-900">صورة الملف التجاري (لوجو المطعم)</h3>
+          <p className="mt-1 text-sm text-stone-500">
+            دي الصورة اللي بيشوفها العميل لما يفتح محادثة المطعم على واتساب. ارفع صورة مربعة
+            (640×640 بيكسل أفضل) بصيغة JPG أو PNG — واتساب بيقصّها على شكل دايرة، فخلي اللوجو في النص.
+          </p>
+          <div className="mt-4 flex flex-wrap items-center gap-4">
+            {profile?.profile_picture_url ? (
+              <img
+                src={profile.profile_picture_url}
+                alt="صورة الملف التجاري الحالية"
+                className="h-20 w-20 rounded-full object-cover ring-2 ring-sand-line"
+              />
+            ) : (
+              <div className="flex h-20 w-20 items-center justify-center rounded-full bg-sand text-sm font-bold text-stone-500">
+                بلا صورة
+              </div>
+            )}
+            <form onSubmit={uploadPicture} className="flex flex-wrap items-center gap-2">
+              <input
+                type="file"
+                accept="image/jpeg,image/png"
+                onChange={(e) => setProfileFile(e.target.files?.[0] || null)}
+                className="text-sm text-stone-600"
+              />
+              <Button type="submit" disabled={!profileFile || uploadingPicture}>
+                {uploadingPicture ? 'جاري الرفع...' : 'رفع اللوجو'}
+              </Button>
+            </form>
+          </div>
+          {profile?.about && (
+            <p className="mt-3 text-sm text-stone-600">نبذة: {profile.about}</p>
+          )}
         </Card>
       </div>
 
