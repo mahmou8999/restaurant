@@ -9,7 +9,7 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('customers', function (Blueprint $table) {
-            $table->boolean('blocked')->default(false)->after('consent');
+            $table->boolean('blocked')->default(false)->after('consent_revoked_at');
         });
     }
 
