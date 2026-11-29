@@ -100,13 +100,61 @@ export default function Conversations() {
     }
   }
 
-  // Poll the open chat for new messages.
+  const lastPingRef = useRef(null)
+  const activeIdRef = useRef(null)
   useEffect(() => {
-    if (!activeId) return
-    const timer = setInterval(() => loadChat(activeId, false), 5000)
-    return () => clearInterval(timer)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    activeIdRef.current = activeId
   }, [activeId])
+
+  // Live updates without hammering the server: poll a tiny "ping" endpoint
+  // (one indexed query, no message bodies) every 3s, ONLY while this tab is
+  // visible. When the tab is hidden there is no polling at all — zero
+  // background load. The full list/chat is refetched only when the ping
+  // shows something actually changed, so new messages (and new
+  // conversations) appear on their own, no manual refresh needed.
+  useEffect(() => {
+    let timer = null
+    const checkUpdates = async () => {
+      try {
+        const res = await api.get('/conversations/ping')
+        const data = payloadOf(res)
+        const prev = lastPingRef.current
+        if (!prev) {
+          lastPingRef.current = { latest_id: data.latest_id, latest_updated: data.latest_updated }
+          return
+        }
+        if (data.latest_id !== prev.latest_id || data.latest_updated !== prev.latest_updated) {
+          lastPingRef.current = { latest_id: data.latest_id, latest_updated: data.latest_updated }
+          loadList()
+          if (activeIdRef.current) loadChat(activeIdRef.current, false)
+        }
+      } catch {
+        // Transient ping failure — ignore, the next tick retries.
+      }
+    }
+    const start = () => {
+      if (timer) return
+      checkUpdates()
+      timer = setInterval(checkUpdates, 3000)
+    }
+    const stop = () => {
+      if (timer) {
+        clearInterval(timer)
+        timer = null
+      }
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') start()
+      else stop()
+    }
+    if (document.visibilityState === 'visible') start()
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      stop()
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' })

@@ -31,6 +31,23 @@ class ConversationController extends Controller
         return response()->json($customers);
     }
 
+    /**
+     * Lightweight live-update check. Two indexed aggregates — no message
+     * bodies, no joins. The frontend polls this every few seconds while the
+     * tab is visible and refetches the list/chat only when something
+     * changed, so a new message appears without a manual refresh and without
+     * hammering the server (and there is no polling at all while the tab is
+     * hidden). latest_id catches new messages; latest_updated catches
+     * status changes (delivered -> read).
+     */
+    public function ping()
+    {
+        return response()->json([
+            'latest_id' => (int) WhatsappMessage::max('id'),
+            'latest_updated' => WhatsappMessage::max('updated_at'),
+        ]);
+    }
+
     public function show(Customer $customer)
     {
         $messages = $customer->messages()->oldest()->paginate(100);

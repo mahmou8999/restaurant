@@ -39,6 +39,7 @@ Route::prefix('v1')->group(function () {
         Route::get('sends/{send}', [SendController::class, 'show']);
 
         Route::get('conversations', [ConversationController::class, 'index']);
+        Route::get('conversations/ping', [ConversationController::class, 'ping']);
         Route::get('conversations/{customer}', [ConversationController::class, 'show']);
         Route::post('conversations/{customer}/messages', [ConversationController::class, 'reply']);
         Route::get('media/{message}', [ConversationController::class, 'media']);
