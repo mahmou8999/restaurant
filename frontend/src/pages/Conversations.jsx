@@ -70,10 +70,14 @@ export default function Conversations() {
   const [recordingSecs, setRecordingSecs] = useState(0)
   const [recorded, setRecorded] = useState(null) // { blob, url, ext }
   const [recordingError, setRecordingError] = useState('')
+  const [micLevel, setMicLevel] = useState(0)
   const recorderRef = useRef(null)
   const recordChunksRef = useRef([])
   const recordStreamRef = useRef(null)
   const recordTimerRef = useRef(null)
+  const audioCtxRef = useRef(null)
+  const analyserRef = useRef(null)
+  const micRafRef = useRef(null)
   const chatEndRef = useRef(null)
 
   const loadList = async (q = '') => {
@@ -229,9 +233,51 @@ export default function Conversations() {
       clearInterval(recordTimerRef.current)
       recordTimerRef.current = null
     }
+    if (micRafRef.current) {
+      cancelAnimationFrame(micRafRef.current)
+      micRafRef.current = null
+    }
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => {})
+      audioCtxRef.current = null
+    }
+    analyserRef.current = null
+    setMicLevel(0)
     if (recordStreamRef.current) {
       recordStreamRef.current.getTracks().forEach((t) => t.stop())
       recordStreamRef.current = null
+    }
+  }
+
+  // Live mic level meter while recording — if the bar never moves, the mic
+  // is not picking up any sound (muted / wrong mic), and the recording
+  // will be silent.
+  const startMicMeter = (stream) => {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext
+      if (!AudioCtx) return
+      const ctx = new AudioCtx()
+      audioCtxRef.current = ctx
+      const source = ctx.createMediaStreamSource(stream)
+      const analyser = ctx.createAnalyser()
+      analyser.fftSize = 256
+      source.connect(analyser)
+      analyserRef.current = analyser
+      const data = new Uint8Array(analyser.frequencyBinCount)
+      const tick = () => {
+        if (!analyserRef.current) return
+        analyserRef.current.getByteTimeDomainData(data)
+        let peak = 0
+        for (let i = 0; i < data.length; i++) {
+          const v = Math.abs(data[i] - 128) / 128
+          if (v > peak) peak = v
+        }
+        setMicLevel(Math.min(100, Math.round(peak * 100)))
+        micRafRef.current = requestAnimationFrame(tick)
+      }
+      micRafRef.current = requestAnimationFrame(tick)
+    } catch {
+      // Meter is best-effort; recording continues without it.
     }
   }
 
@@ -247,6 +293,7 @@ export default function Conversations() {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       recordStreamRef.current = stream
       recordChunksRef.current = []
+      startMicMeter(stream)
       const mimeType = pickMimeType()
       const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
       recorderRef.current = rec
@@ -324,10 +371,10 @@ export default function Conversations() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+      <div className="grid h-[calc(100dvh-215px)] min-h-[480px] grid-cols-1 gap-4 lg:grid-cols-3">
         {/* Customer list — hidden on mobile while a chat is open */}
-        <Card className={`overflow-hidden ${activeCustomer ? 'hidden md:block' : ''}`}>
-          <div className="border-b border-stone-100 p-3">
+        <Card className={`flex min-h-0 flex-col overflow-hidden ${activeCustomer ? 'hidden md:block' : ''}`}>
+          <div className="shrink-0 border-b border-stone-100 p-3">
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -339,7 +386,7 @@ export default function Conversations() {
           ) : filtered.length === 0 ? (
             <EmptyState title="لا توجد محادثات" subtitle="ستظهر هنا المحادثات عندما يراسلك العملاء أو بعد أول إرسال." />
           ) : (
-            <ul className="thin-scroll max-h-[65vh] divide-y divide-stone-50 overflow-y-auto">
+            <ul className="thin-scroll min-h-0 flex-1 divide-y divide-stone-50 overflow-y-auto">
               {filtered.map((customer) => {
                 const last = customer.messages?.[0]
                 return (
@@ -369,7 +416,7 @@ export default function Conversations() {
         </Card>
 
         {/* Chat — hidden on mobile until a conversation is picked */}
-        <Card className={`${activeCustomer ? 'flex' : 'hidden md:flex'} flex-col overflow-hidden lg:col-span-2`}>
+        <Card className={`${activeCustomer ? 'flex' : 'hidden md:flex'} min-h-0 flex-col overflow-hidden lg:col-span-2`}>
           {!activeCustomer ? (
             <EmptyState title="اختر محادثة" subtitle="اختر عميلاً من القائمة لعرض الرسائل والرد عليه." />
           ) : (
@@ -396,7 +443,7 @@ export default function Conversations() {
                 </span>
               </div>
 
-              <div className="thin-scroll h-[55vh] flex-1 space-y-3 overflow-y-auto bg-[#f0ebe3] p-4">
+              <div className="thin-scroll min-h-0 flex-1 space-y-3 overflow-y-auto bg-[#f0ebe3] p-4">
                 {loadingChat ? (
                   <LoadingState />
                 ) : messages.length === 0 ? (
@@ -453,6 +500,15 @@ export default function Conversations() {
                     <span className="flex min-w-0 items-center gap-2 font-bold text-red-700">
                       <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-red-500" />
                       جارٍ التسجيل... {formatRecordTime(recordingSecs)}
+                      <span
+                        className="inline-flex h-2 w-16 shrink-0 items-center overflow-hidden rounded-full bg-red-200"
+                        title="مستوى صوت الميكروفون — لو الشريط مش بيتحرك يبقى الميكروفون مش بيلقط صوت"
+                      >
+                        <span
+                          className="h-full bg-red-500 transition-[width] duration-100"
+                          style={{ width: `${micLevel}%` }}
+                        />
+                      </span>
                     </span>
                     <div className="flex shrink-0 gap-2">
                       <Button size="sm" onClick={stopRecording}>
