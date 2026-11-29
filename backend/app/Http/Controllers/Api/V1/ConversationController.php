@@ -7,7 +7,9 @@ use App\Models\Customer;
 use App\Models\WhatsappMessage;
 use App\Services\WhatsApp\MetaClient;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
+use RuntimeException;
 
 class ConversationController extends Controller
 {
@@ -74,6 +76,23 @@ class ConversationController extends Controller
         if ($data['type'] === 'audio') {
             $path = $request->file('audio')->store('whatsapp-media', 'local');
             $fullPath = Storage::disk('local')->path($path);
+            // Meta rejects WebM (browsers record voice notes as WebM, which
+            // PHP detects as video/webm). Convert it to OGG/Opus — the
+            // native WhatsApp voice-note format, which Meta accepts.
+            $mimeType = mime_content_type($fullPath) ?: '';
+            if (in_array($mimeType, ['video/webm', 'audio/webm'], true)) {
+                $convertedPath = $fullPath.'.ogg';
+                $convertedStoragePath = $path.'.ogg';
+                $result = Process::run(['ffmpeg', '-y', '-i', $fullPath, '-c:a', 'libopus', $convertedPath]);
+                if ($result->successful() && is_file($convertedPath)) {
+                    Storage::disk('local')->delete($path);
+                    $path = $convertedStoragePath;
+                    $fullPath = $convertedPath;
+                } else {
+                    Storage::disk('local')->delete($path);
+                    throw new RuntimeException('تعذّر تحويل التسجيل الصوتي. حاول مرة أخرى.');
+                }
+            }
             $response = $client->sendAudio($customer->phone, $fullPath);
             $message = WhatsappMessage::create([
                 'customer_id' => $customer->id,
