@@ -16,11 +16,15 @@ class MetaWebhookController extends Controller
     /** Meta verification: GET ?hub.mode=subscribe&hub.verify_token=...&hub.challenge=... */
     public function verify(Request $request)
     {
+        // NOTE: PHP converts dots in query keys to underscores in $_GET, so
+        // Meta's hub.mode / hub.verify_token / hub.challenge arrive as
+        // hub_mode / hub_verify_token / hub_challenge. Reading the dotted
+        // keys would always return null and verification would always 403.
         $expected = MetaClient::resolve('verify_token');
-        if ($request->query('hub.mode') === 'subscribe'
+        if ($request->query('hub_mode') === 'subscribe'
             && $expected
-            && hash_equals($expected, (string) $request->query('hub.verify_token'))) {
-            return response((string) $request->query('hub.challenge'));
+            && hash_equals($expected, (string) $request->query('hub_verify_token'))) {
+            return response((string) $request->query('hub_challenge'));
         }
 
         return response('Forbidden', 403);
