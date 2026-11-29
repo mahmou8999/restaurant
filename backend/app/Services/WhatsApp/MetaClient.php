@@ -227,7 +227,9 @@ class MetaClient
         }
 
         // 2. Upload the binary. This call uses an OAuth token (not Bearer)
-        // and a file_offset header.
+        // and a file_offset header. The session id already starts with
+        // "upload:" and carries a "?sig=" query part — it must be used
+        // verbatim as the URL path (no extra "upload:" prefix, no encoding).
         $token = static::resolve('access_token');
         $contents = file_get_contents($filePath);
         if ($contents === false) {
@@ -240,7 +242,7 @@ class MetaClient
             ->withBody($contents, $mimeType)
             ->connectTimeout(10)
             ->timeout(60)
-            ->post($this->graphBase().'/upload:'.rawurlencode($sessionId));
+            ->post($this->graphBase().'/'.$sessionId);
         $this->throwIfFailed($upload);
         $handle = $upload->json('h');
         if (! is_string($handle) || $handle === '') {
