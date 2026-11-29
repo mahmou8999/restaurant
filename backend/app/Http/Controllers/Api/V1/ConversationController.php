@@ -79,11 +79,16 @@ class ConversationController extends Controller
             // Meta rejects WebM (browsers record voice notes as WebM, which
             // PHP detects as video/webm). Convert it to OGG/Opus — the
             // native WhatsApp voice-note format, which Meta accepts.
+            // Use explicit, safe Opus settings: a plain libopus pass-through
+            // of the browser's MediaRecorder stream produces a file Meta
+            // accepts on upload but then fails to deliver (status "failed").
+            // Re-encoding with a fixed bitrate + voip application normalises
+            // the stream and delivers reliably.
             $mimeType = mime_content_type($fullPath) ?: '';
             if (in_array($mimeType, ['video/webm', 'audio/webm'], true)) {
                 $convertedPath = $fullPath.'.ogg';
                 $convertedStoragePath = $path.'.ogg';
-                $result = Process::run(['ffmpeg', '-y', '-i', $fullPath, '-c:a', 'libopus', $convertedPath]);
+                $result = Process::run(['ffmpeg', '-y', '-i', $fullPath, '-c:a', 'libopus', '-b:a', '32k', '-ar', '48000', '-ac', '1', '-application', 'voip', $convertedPath]);
                 if ($result->successful() && is_file($convertedPath)) {
                     Storage::disk('local')->delete($path);
                     $path = $convertedStoragePath;
