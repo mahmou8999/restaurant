@@ -9,7 +9,7 @@ class Customer extends Model
 {
     protected $fillable = [
         'name', 'phone', 'city', 'notes', 'blocked', 'bsuid', 'username',
-        'marketing_consent_at', 'consent_revoked_at',
+        'marketing_consent_at', 'consent_revoked_at', 'last_read_at',
     ];
 
     protected function casts(): array
