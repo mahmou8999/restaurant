@@ -16,14 +16,21 @@ class ConversationController extends Controller
     /** Customers ordered by most recent message. */
     public function index(Request $request)
     {
+        // The list is normally only customers who already have a chat.
+        // But when searching, include EVERY matching customer — even ones
+        // with no messages yet — so the user can find any account by name
+        // or number and open its chat (like searching contacts in WhatsApp).
+        $search = $request->query('search');
         $query = Customer::query()
-            ->with(['messages' => fn ($q) => $q->latest()->take(1)])
-            ->whereHas('messages');
-        if ($search = $request->query('search')) {
+            ->with(['messages' => fn ($q) => $q->latest()->take(1)]);
+        if ($search) {
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
-                    ->orWhere('phone', 'like', "%{$search}%");
+                    ->orWhere('phone', 'like', "%{$search}%")
+                    ->orWhere('username', 'like', "%{$search}%");
             });
+        } else {
+            $query->whereHas('messages');
         }
 
         $customers = $query->get()->sortByDesc(
