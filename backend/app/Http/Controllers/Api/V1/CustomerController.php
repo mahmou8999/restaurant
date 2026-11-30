@@ -6,6 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
+use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 class CustomerController extends Controller
 {
@@ -108,51 +111,84 @@ class CustomerController extends Controller
         return response()->json($customer);
     }
 
-    /** Import customers from a CSV file: name,phone,city (header row optional). */
+    /** Import customers from a spreadsheet: xlsx, xls, csv, ods, or txt.
+     * Columns: الاسم (name), الجوال (phone), اليوزر (username), المدينة (city).
+     * The header row is optional and is recognized in Arabic or English;
+     * without a header the columns are assumed in that order. A row needs
+     * at least one of phone / username; the name is auto-filled when empty. */
     public function import(Request $request)
     {
-        $request->validate(['file' => ['required', 'file', 'mimes:csv,txt', 'max:2048']]);
+        $request->validate(['file' => ['required', 'file', 'mimes:xlsx,xls,csv,ods,txt', 'max:5120']]);
 
-        $path = $request->file('file')->getRealPath();
-        $handle = fopen($path, 'r');
-        if (! $handle) {
-            return response()->json(['message' => 'تعذر قراءة الملف.'], 422);
+        try {
+            $sheet = IOFactory::load($request->file('file')->getRealPath())->getActiveSheet();
+        } catch (\Throwable $e) {
+            return response()->json(['message' => 'تعذر قراءة الملف. تأكد أنه ملف إكسل أو CSV سليم.'], 422);
+        }
+
+        $rows = $sheet->toArray(null, true, true, false);
+        if (empty($rows)) {
+            return response()->json(['message' => 'الملف فارغ.'], 422);
+        }
+
+        // Map header cells (Arabic or English) to fields; fall back to the
+        // default column order when the first row is not a header.
+        $headerMap = ['name' => null, 'phone' => null, 'username' => null, 'city' => null];
+        $headerWords = [
+            'name' => ['الاسم', 'name', 'الاسم الكامل', 'اسم العميل', 'العميل', 'customer'],
+            'phone' => ['الجوال', 'phone', 'رقم الجوال', 'الهاتف', 'التليفون', 'mobile', 'الرقم'],
+            'username' => ['اليوزر', 'username', 'اسم المستخدم', 'يوزر', 'user'],
+            'city' => ['المدينة', 'city', 'المدينه', 'المحافظة'],
+        ];
+        $firstRow = $rows[0];
+        $hasHeader = false;
+        foreach ($firstRow as $col => $cell) {
+            $label = mb_strtolower(trim((string) $cell));
+            if ($label === '') {
+                continue;
+            }
+            foreach ($headerWords as $field => $words) {
+                if (in_array($label, $words, true)) {
+                    $headerMap[$field] = $col;
+                    $hasHeader = true;
+                }
+            }
+        }
+        if (! $hasHeader) {
+            $headerMap = ['name' => 0, 'phone' => 1, 'username' => 2, 'city' => 3];
         }
 
         $created = 0;
         $skipped = 0;
-        $first = true;
-        while (($row = fgetcsv($handle)) !== false) {
-            if ($first) {
-                $first = false;
-                if (isset($row[1]) && ! is_numeric(preg_replace('/\D/', '', $row[1]))) {
-                    continue; // header row
-                }
-            }
-            $name = trim($row[0] ?? '');
-            $phone = $this->normalizePhone(trim($row[1] ?? ''));
-            $city = trim($row[2] ?? '') ?: null;
-            if ($name === '' || $phone === '') {
+        $start = $hasHeader ? 1 : 0;
+        for ($i = $start; $i < count($rows); $i++) {
+            $row = $rows[$i];
+            $name = trim((string) ($row[$headerMap['name']] ?? ''));
+            $rawPhone = trim((string) ($row[$headerMap['phone']] ?? ''));
+            $phone = $rawPhone !== '' ? $this->normalizePhone($rawPhone) : '';
+            $username = ltrim(trim((string) ($row[$headerMap['username']] ?? '')), '@');
+            $city = trim((string) ($row[$headerMap['city']] ?? '')) ?: null;
+            if ($phone === '' && $username === '') {
                 $skipped++;
                 continue;
             }
-            $validator = Validator::make(
-                ['name' => $name, 'phone' => $phone],
-                ['name' => 'required|string|max:255', 'phone' => 'required|string|max:20|unique:customers,phone']
-            );
-            if ($validator->fails()) {
+            if ($name === '') {
+                $name = $phone !== '' ? 'عميل '.$phone : '@'.$username;
+            }
+            if (($phone !== '' && Customer::where('phone', $phone)->exists())
+                || ($username !== '' && Customer::where('username', $username)->exists())) {
                 $skipped++;
                 continue;
             }
             Customer::create([
                 'name' => $name,
-                'phone' => $phone,
+                'phone' => $phone !== '' ? $phone : null,
+                'username' => $username !== '' ? $username : null,
                 'city' => $city,
                 'marketing_consent_at' => now(),
             ]);
             $created++;
         }
-        fclose($handle);
 
         return response()->json([
             'created' => $created,
@@ -161,17 +197,58 @@ class CustomerController extends Controller
         ]);
     }
 
+    /** Export all customers on the system as an xlsx file. */
     public function export()
     {
-        $customers = Customer::orderBy('name')->get(['name', 'phone', 'city']);
-        $csv = "name,phone,city\n";
+        $customers = Customer::orderBy('name')->get(['name', 'phone', 'username', 'city']);
+        $spreadsheet = new Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setRightToLeft(true);
+        $sheet->fromArray(['الاسم', 'الجوال', 'اليوزر', 'المدينة'], null, 'A1');
+        $sheet->getStyle('A1:D1')->getFont()->setBold(true);
+        $row = 2;
         foreach ($customers as $customer) {
-            $csv .= '"'.str_replace('"', '""', $customer->name).'",'.$customer->phone.',"'.str_replace('"', '""', $customer->city ?? '')."\"\n";
+            $sheet->fromArray([
+                $customer->name,
+                $customer->phone,
+                $customer->username ? '@'.$customer->username : '',
+                $customer->city,
+            ], null, 'A'.$row);
+            $row++;
+        }
+        foreach (range('A', 'D') as $col) {
+            $sheet->getColumnDimension($col)->setAutoSize(true);
         }
 
-        return response($csv, 200, [
-            'Content-Type' => 'text/csv; charset=UTF-8',
-            'Content-Disposition' => 'attachment; filename="customers.csv"',
+        return $this->xlsxResponse($spreadsheet, 'customers.xlsx');
+    }
+
+    /** Export an empty xlsx template (headers only) to fill in and upload. */
+    public function exportTemplate()
+    {
+        $spreadsheet = new Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setRightToLeft(true);
+        $sheet->fromArray(['الاسم', 'الجوال', 'اليوزر', 'المدينة'], null, 'A1');
+        $sheet->getStyle('A1:D1')->getFont()->setBold(true);
+        foreach (range('A', 'D') as $col) {
+            $sheet->getColumnDimension($col)->setAutoSize(true);
+        }
+
+        return $this->xlsxResponse($spreadsheet, 'customers-template.xlsx');
+    }
+
+    private function xlsxResponse(Spreadsheet $spreadsheet, string $filename)
+    {
+        $writer = new Xlsx($spreadsheet);
+        $tmp = tempnam(sys_get_temp_dir(), 'xlsx');
+        $writer->save($tmp);
+        $contents = file_get_contents($tmp);
+        unlink($tmp);
+
+        return response($contents, 200, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
         ]);
     }
 

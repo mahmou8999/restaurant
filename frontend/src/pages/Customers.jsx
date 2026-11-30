@@ -123,7 +123,7 @@ export default function Customers() {
     }
   }
 
-  const importCsv = async (e) => {
+  const importFile = async (e) => {
     const file = e.target.files?.[0]
     if (!file) return
     setImporting(true)
@@ -144,15 +144,19 @@ export default function Customers() {
     }
   }
 
-  const exportCsv = async () => {
-    const res = await api.get('/customers/export', { responseType: 'blob' })
-    const url = window.URL.createObjectURL(new Blob([res.data]))
+  const downloadXlsx = async (url, filename) => {
+    const res = await api.get(url, { responseType: 'blob' })
+    const link = window.URL.createObjectURL(new Blob([res.data]))
     const a = document.createElement('a')
-    a.href = url
-    a.download = 'customers.csv'
+    a.href = link
+    a.download = filename
     a.click()
-    window.URL.revokeObjectURL(url)
+    window.URL.revokeObjectURL(link)
   }
+
+  const exportCustomers = () => downloadXlsx('/customers/export', 'customers.xlsx')
+
+  const exportTemplate = () => downloadXlsx('/customers/export-template', 'customers-template.xlsx')
 
   const total = useMemo(() => meta?.total ?? customers.length, [meta, customers.length])
 
@@ -160,16 +164,19 @@ export default function Customers() {
     <div>
       <PageHeader
         title="العملاء"
-        subtitle={`${formatNumber(total)} عميل — أضف عميلاً أو استورد قائمة CSV (الاسم، الجوال، المدينة)`}
+        subtitle={`${formatNumber(total)} عميل — ملفات إكسل xlsx (الاسم، الجوال، اليوزر، المدينة)`}
         action={
           <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" onClick={exportCsv}>
-              <FiDownload size={16} /> تصدير CSV
+            <Button variant="secondary" onClick={exportCustomers}>
+              <FiDownload size={16} /> تصدير العملاء
+            </Button>
+            <Button variant="secondary" onClick={exportTemplate}>
+              <FiDownload size={16} /> تصدير قالب فارغ
             </Button>
             <Button variant="secondary" onClick={() => fileRef.current?.click()} disabled={importing}>
-              {importing ? <Spinner className="h-4 w-4" /> : <><FiUpload size={16} /> استيراد CSV</>}
+              {importing ? <Spinner className="h-4 w-4" /> : <><FiUpload size={16} /> استيراد</>}
             </Button>
-            <input ref={fileRef} type="file" accept=".csv,.txt" className="hidden" onChange={importCsv} />
+            <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv,.ods,.txt" className="hidden" onChange={importFile} />
             <Button onClick={openAdd}>+ إضافة عميل</Button>
           </div>
         }

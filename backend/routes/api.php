@@ -24,6 +24,7 @@ Route::prefix('v1')->group(function () {
         Route::get('dashboard', [DashboardController::class, 'index']);
 
         Route::get('customers/export', [CustomerController::class, 'export']);
+        Route::get('customers/export-template', [CustomerController::class, 'exportTemplate']);
         Route::post('customers/import', [CustomerController::class, 'import']);
         Route::post('customers/{customer}/consent', [CustomerController::class, 'consent']);
         Route::apiResource('customers', CustomerController::class);
