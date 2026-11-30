@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { FiArrowRight, FiCheck, FiMic, FiPause, FiPlay, FiSlash, FiTrash2 } from 'react-icons/fi'
 import api, { errorMessage, listOf, payloadOf } from '../lib/api'
 import { formatTime } from '../lib/format'
-import { Alert, Button, Card, EmptyState, Input, LoadingState, PageHeader, Spinner } from '../components/ui'
+import { Alert, Button, Card, EmptyState, Input, LoadingState, Spinner } from '../components/ui'
 
 function VoiceNote({ messageId, label }) {
   const [playing, setPlaying] = useState(false)
@@ -396,14 +396,13 @@ export default function Conversations() {
 
   return (
     <div>
-      <PageHeader title="المحادثات" subtitle="رد على عملائك بنص أو رسالة صوتية — الردود مسموحة داخل نافذة خدمة العملاء (24 ساعة)." />
       {error && (
         <div className="mb-4">
           <Alert>{error}</Alert>
         </div>
       )}
 
-      <div className="grid h-[calc(100dvh-215px)] min-h-[480px] grid-cols-1 gap-4 lg:grid-cols-3">
+      <div className="grid h-[calc(100dvh-60px)] grid-cols-1 gap-4 p-4 md:h-dvh md:p-5 lg:grid-cols-3">
         {/* Customer list — hidden on mobile while a chat is open */}
         <Card className={`flex min-h-0 flex-col overflow-hidden ${activeCustomer ? 'hidden md:block' : ''}`}>
           <div className="shrink-0 border-b border-stone-100 p-3">
@@ -613,10 +612,6 @@ export default function Conversations() {
                     إرسال
                   </Button>
                 </form>
-                <p className="mt-2 text-sm text-stone-500">
-                  الرد النصي مجاني داخل نافذة الـ 24 ساعة بعد آخر رسالة من العميل. خارج النافذة يرفض
-                  واتساب الرد ويجب إرسال قالب معتمد من صفحة الإرسال.
-                </p>
               </div>
             </>
           )}

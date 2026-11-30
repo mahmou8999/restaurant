@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   FiFileText,
   FiHome,
@@ -77,7 +77,11 @@ function SidebarContent({ user, onLogout, onNavigate }) {
 export default function Layout() {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
   const [drawerOpen, setDrawerOpen] = useState(false)
+  // The Conversations page is full-bleed: no content padding and no footer,
+  // so the chat runs from the very top of the viewport to the very bottom.
+  const fullBleed = location.pathname === '/conversations'
 
   const handleLogout = async () => {
     setDrawerOpen(false)
@@ -144,12 +148,18 @@ export default function Layout() {
           </div>
         </header>
 
-        <div className="mx-auto max-w-6xl px-4 py-5 md:px-6 md:py-8">
+        {fullBleed ? (
           <Outlet />
-        </div>
-        <footer className="border-t border-sand-line/70 px-4 py-4 text-center text-xs text-stone-500">
-          وِصال — واتساب رسمي (Meta) · رسائل خدمية فقط
-        </footer>
+        ) : (
+          <>
+            <div className="mx-auto max-w-6xl px-4 py-5 md:px-6 md:py-8">
+              <Outlet />
+            </div>
+            <footer className="border-t border-sand-line/70 px-4 py-4 text-center text-xs text-stone-500">
+              وِصال — واتساب رسمي (Meta) · رسائل خدمية فقط
+            </footer>
+          </>
+        )}
       </main>
     </div>
   )
