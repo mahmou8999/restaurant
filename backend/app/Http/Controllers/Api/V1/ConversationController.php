@@ -87,11 +87,24 @@ class ConversationController extends Controller
             // accepts on upload but then fails to deliver (status "failed").
             // Re-encoding with a fixed bitrate + voip application normalises
             // the stream and delivers reliably.
+            //
+            // Exception: to a BSUID-only customer (username, no phone number)
+            // Meta's media scrutiny rejects OGG/Opus with error 131053
+            // ("Media file scrutiny failed"), while MP3 delivers fine. So
+            // BSUID recipients get MP3, phone-number recipients get OGG/Opus
+            // (the native WhatsApp voice-note format).
             $mimeType = mime_content_type($fullPath) ?: '';
             if (in_array($mimeType, ['video/webm', 'audio/webm'], true)) {
-                $convertedPath = $fullPath.'.ogg';
-                $convertedStoragePath = $path.'.ogg';
-                $result = Process::run(['ffmpeg', '-y', '-i', $fullPath, '-c:a', 'libopus', '-b:a', '32k', '-ar', '48000', '-ac', '1', '-application', 'voip', $convertedPath]);
+                if ($customer->phone) {
+                    $convertedPath = $fullPath.'.ogg';
+                    $convertedStoragePath = $path.'.ogg';
+                    $ffmpegArgs = ['ffmpeg', '-y', '-i', $fullPath, '-c:a', 'libopus', '-b:a', '32k', '-ar', '48000', '-ac', '1', '-application', 'voip', $convertedPath];
+                } else {
+                    $convertedPath = $fullPath.'.mp3';
+                    $convertedStoragePath = $path.'.mp3';
+                    $ffmpegArgs = ['ffmpeg', '-y', '-i', $fullPath, '-c:a', 'libmp3lame', '-b:a', '64k', '-ar', '44100', '-ac', '1', $convertedPath];
+                }
+                $result = Process::run($ffmpegArgs);
                 if ($result->successful() && is_file($convertedPath)) {
                     Storage::disk('local')->delete($path);
                     $path = $convertedStoragePath;
