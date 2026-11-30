@@ -29,14 +29,20 @@ class CustomerController extends Controller
     public function store(Request $request)
     {
         // A customer needs at least one identifier: a phone number, a
-        // username (BSUID), or both. required_without enforces that.
+        // username (e.g. "mahmoud_rabie.25"), or both. required_without
+        // enforces that. The BSUID is Meta's technical id, auto-filled
+        // from the webhook when the user messages; it can also be given.
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'phone' => ['nullable', 'required_without:bsuid', 'string', 'max:20', 'unique:customers,phone'],
-            'bsuid' => ['nullable', 'required_without:phone', 'string', 'max:255', 'unique:customers,bsuid'],
+            'phone' => ['nullable', 'required_without:username', 'string', 'max:20', 'unique:customers,phone'],
+            'username' => ['nullable', 'required_without:phone', 'string', 'max:255', 'unique:customers,username'],
+            'bsuid' => ['nullable', 'string', 'max:255', 'unique:customers,bsuid'],
             'city' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string'],
         ]);
+        if (! empty($data['username'])) {
+            $data['username'] = ltrim($data['username'], '@');
+        }
         if (! empty($data['phone'])) {
             $data['phone'] = $this->normalizePhone($data['phone']);
         }
@@ -52,24 +58,29 @@ class CustomerController extends Controller
 
     public function update(Request $request, Customer $customer)
     {
-        // Phone is optional here: a BSUID-only customer (username, no phone
-        // number) has no phone to show, and the edit form must be able to
-        // save a name change without forcing a phone number in. The username
-        // (BSUID) is editable too. A customer must still end up with at
-        // least one identifier (phone or BSUID).
+        // Phone is optional here: a username-only customer has no phone
+        // number, and the edit form must be able to save without forcing a
+        // phone in. The username (e.g. "mahmoud_rabie.25") and the BSUID
+        // are editable too. A customer must still end up with at least one
+        // identifier (phone, username, or BSUID).
         $data = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:255'],
             'phone' => ['sometimes', 'nullable', 'string', 'max:20', 'unique:customers,phone,'.$customer->id],
+            'username' => ['sometimes', 'nullable', 'string', 'max:255', 'unique:customers,username,'.$customer->id],
             'bsuid' => ['sometimes', 'nullable', 'string', 'max:255', 'unique:customers,bsuid,'.$customer->id],
             'city' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string'],
         ]);
+        if (isset($data['username'])) {
+            $data['username'] = $data['username'] !== null ? ltrim($data['username'], '@') : null;
+        }
         if (isset($data['phone'])) {
             $data['phone'] = $this->normalizePhone($data['phone']);
         }
         $phoneAfter = $data['phone'] ?? $customer->phone;
+        $usernameAfter = $data['username'] ?? $customer->username;
         $bsuidAfter = $data['bsuid'] ?? $customer->bsuid;
-        if (empty($phoneAfter) && empty($bsuidAfter)) {
+        if (empty($phoneAfter) && empty($usernameAfter) && empty($bsuidAfter)) {
             return response()->json(['message' => 'يجب إدخال رقم الجوال أو اليوزر — واحد منهم على الأقل.'], 422);
         }
         $customer->update($data);

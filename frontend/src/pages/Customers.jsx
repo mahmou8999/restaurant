@@ -16,7 +16,7 @@ import {
   Spinner,
 } from '../components/ui'
 
-const emptyForm = { name: '', phone: '', bsuid: '', city: '', notes: '' }
+const emptyForm = { name: '', phone: '', username: '', city: '', notes: '' }
 
 export default function Customers() {
   const [customers, setCustomers] = useState([])
@@ -68,7 +68,7 @@ export default function Customers() {
     setForm({
       name: customer.name || '',
       phone: customer.phone || '',
-      bsuid: customer.bsuid || '',
+      username: customer.username || '',
       city: customer.city || '',
       notes: customer.notes || '',
     })
@@ -78,8 +78,8 @@ export default function Customers() {
   const save = async (e) => {
     e.preventDefault()
     // A customer needs at least one identifier: a phone number, a username
-    // (BSUID), or both. Neither alone is enough.
-    if (!form.phone.trim() && !form.bsuid.trim()) {
+    // (e.g. mahmoud_rabie.25), or both. Neither alone is enough.
+    if (!form.phone.trim() && !form.username.trim()) {
       setError('لازم تدخل رقم الجوال أو اليوزر — واحد منهم على الأقل.')
       return
     }
@@ -227,7 +227,7 @@ export default function Customers() {
                       {customer.phone || '—'}
                     </td>
                     <td className="px-5 py-3 text-stone-600" dir="ltr">
-                      {customer.bsuid || '—'}
+                      {customer.username ? `@${customer.username}` : (customer.bsuid || '—')}
                     </td>
                     <td className="px-5 py-3 text-stone-600">{customer.city || '—'}</td>
                     <td className="px-5 py-3">
@@ -293,13 +293,18 @@ export default function Customers() {
           <div>
             <Label>اليوزر</Label>
             <Input
-              value={form.bsuid}
-              onChange={(e) => setForm({ ...form, bsuid: e.target.value })}
+              value={form.username}
+              onChange={(e) => setForm({ ...form, username: e.target.value })}
               dir="ltr"
-              placeholder="EG.1759876678801339"
+              placeholder="mahmoud_rabie.25"
             />
-            <p className="mt-1 text-xs text-stone-500">معرّف اليوزر من واتساب (بيظهر في المحادثة لما العميل يبعت بيوزر نيم). لازم تدخل الجوال أو اليوزر — أو الاتنين.</p>
+            <p className="mt-1 text-xs text-stone-500">يوزر واتساب بتاع العميل (بيبدأ بـ @، زي @mahmoud_rabie.25) — السيستم بيجيبه من واتساب نفسه لما العميل يبعت. لازم تدخل الجوال أو اليوزر — أو الاتنين.</p>
           </div>
+          {editing?.bsuid && (
+            <p className="text-xs text-stone-500" dir="ltr">
+              المعرّف التقني (BSUID): {editing.bsuid}
+            </p>
+          )}
           <div>
             <Label>المدينة</Label>
             <Input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />

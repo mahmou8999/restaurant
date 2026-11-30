@@ -50,6 +50,7 @@ class MetaWebhookController extends Controller
                 $value = data_get($change, 'value', []);
                 $msgs = data_get($value, 'messages', []);
                 $statuses = data_get($value, 'statuses', []);
+                $contacts = data_get($value, 'contacts', []);
                 Log::info('Meta webhook received', [
                     'field' => data_get($change, 'field'),
                     'messages_count' => count($msgs),
@@ -61,6 +62,12 @@ class MetaWebhookController extends Controller
                         'text' => data_get($m, 'text.body'),
                         'keys' => array_keys($m),
                     ], $msgs),
+                    'contacts' => array_map(fn ($c) => [
+                        'wa_id' => $c['wa_id'] ?? null,
+                        'user_id' => $c['user_id'] ?? null,
+                        'username' => data_get($c, 'profile.username'),
+                        'profile_name' => data_get($c, 'profile.name'),
+                    ], $contacts),
                     'statuses_count' => count($statuses),
                 ]);
             }
@@ -73,7 +80,7 @@ class MetaWebhookController extends Controller
                     $this->handleTemplateStatusUpdate($value);
                 }
                 foreach (data_get($value, 'messages', []) as $message) {
-                    $this->handleIncoming($message);
+                    $this->handleIncoming($message, data_get($value, 'contacts', []));
                 }
                 foreach (data_get($value, 'statuses', []) as $status) {
                     $this->handleStatus($status);
@@ -117,7 +124,7 @@ class MetaWebhookController extends Controller
         Log::info('Template status updated via webhook', ['template' => $name, 'status' => $status]);
     }
 
-    private function handleIncoming(array $message): void
+    private function handleIncoming(array $message, array $contacts = []): void
     {
         // Meta sends the sender as a phone number in `from` — unless the
         // user messages with a username and hides their number, in which
@@ -129,6 +136,21 @@ class MetaWebhookController extends Controller
             return;
         }
 
+        // The human-readable username (e.g. "mahmoud_rabie.25", shown as
+        // @mahmoud_rabie.25) comes from WhatsApp itself in the webhook's
+        // contacts[].profile.username — it is NOT the BSUID number. Match
+        // the contact to this message by BSUID (user_id) or phone (wa_id).
+        $username = '';
+        foreach ($contacts as $contact) {
+            $contactBsuid = (string) ($contact['user_id'] ?? '');
+            $contactPhone = $this->normalizePhone((string) ($contact['wa_id'] ?? ''));
+            if (($bsuid !== '' && $contactBsuid === $bsuid)
+                || ($phone !== '' && $contactPhone === $phone)) {
+                $username = ltrim((string) data_get($contact, 'profile.username', ''), '@');
+                break;
+            }
+        }
+
         $customer = null;
         if ($phone !== '') {
             $customer = Customer::where('phone', $phone)->first();
@@ -136,11 +158,15 @@ class MetaWebhookController extends Controller
         if (! $customer && $bsuid !== '') {
             $customer = Customer::where('bsuid', $bsuid)->first();
         }
+        if (! $customer && $username !== '') {
+            $customer = Customer::where('username', $username)->first();
+        }
         if (! $customer) {
             $customer = Customer::create([
                 'phone' => $phone !== '' ? $phone : null,
                 'bsuid' => $bsuid !== '' ? $bsuid : null,
-                'name' => $phone !== '' ? 'عميل '.$phone : 'مستخدم واتساب',
+                'username' => $username !== '' ? $username : null,
+                'name' => $phone !== '' ? 'عميل '.$phone : ($username !== '' ? '@'.$username : 'مستخدم واتساب'),
                 'marketing_consent_at' => now(),
             ]);
         } else {
@@ -151,6 +177,9 @@ class MetaWebhookController extends Controller
             }
             if ($bsuid !== '' && ! $customer->bsuid) {
                 $updates['bsuid'] = $bsuid;
+            }
+            if ($username !== '' && ! $customer->username) {
+                $updates['username'] = $username;
             }
             if ($updates !== []) {
                 $customer->update($updates);

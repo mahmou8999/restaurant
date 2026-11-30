@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Customer extends Model
 {
     protected $fillable = [
-        'name', 'phone', 'city', 'notes', 'blocked', 'bsuid',
+        'name', 'phone', 'city', 'notes', 'blocked', 'bsuid', 'username',
         'marketing_consent_at', 'consent_revoked_at',
     ];
 
