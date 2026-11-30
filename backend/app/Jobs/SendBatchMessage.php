@@ -45,7 +45,7 @@ class SendBatchMessage implements ShouldQueue
 
         try {
             $response = $client->sendTemplate(
-                $this->customer->phone,
+                $this->customer->recipientId(),
                 $template->meta_template_name,
                 $params,
                 $template->language

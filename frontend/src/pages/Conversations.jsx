@@ -391,7 +391,7 @@ export default function Conversations() {
   }
 
   const filtered = customers.filter(
-    (c) => !search.trim() || c.name.includes(search) || c.phone.includes(search),
+    (c) => !search.trim() || c.name.includes(search) || (c.phone || '').includes(search),
   )
 
   return (
@@ -437,7 +437,7 @@ export default function Conversations() {
                         {last?.body || '—'}
                       </span>
                       <span className="mt-0.5 block text-xs text-stone-600" dir="ltr">
-                        {customer.phone}
+                        {customer.phone || 'مستخدم واتساب'}
                       </span>
                     </button>
                   </li>
@@ -466,7 +466,7 @@ export default function Conversations() {
                   <div className="min-w-0">
                     <p className="truncate font-bold text-stone-900">{activeCustomer.name}</p>
                     <p className="truncate text-xs text-stone-600" dir="ltr">
-                      {activeCustomer.phone}
+                      {activeCustomer.phone || 'مستخدم واتساب (بدون رقم ظاهر)'}
                     </p>
                   </div>
                 </div>

@@ -119,15 +119,43 @@ class MetaWebhookController extends Controller
 
     private function handleIncoming(array $message): void
     {
+        // Meta sends the sender as a phone number in `from` — unless the
+        // user messages with a username and hides their number, in which
+        // case `from` is absent and only `from_user_id` (the business-scoped
+        // user ID, BSUID) is present. One of the two is always there.
         $phone = $this->normalizePhone((string) ($message['from'] ?? ''));
-        if ($phone === '') {
+        $bsuid = (string) ($message['from_user_id'] ?? '');
+        if ($phone === '' && $bsuid === '') {
             return;
         }
 
-        $customer = Customer::firstOrCreate(
-            ['phone' => $phone],
-            ['name' => 'عميل '.$phone, 'marketing_consent_at' => now()]
-        );
+        $customer = null;
+        if ($phone !== '') {
+            $customer = Customer::where('phone', $phone)->first();
+        }
+        if (! $customer && $bsuid !== '') {
+            $customer = Customer::where('bsuid', $bsuid)->first();
+        }
+        if (! $customer) {
+            $customer = Customer::create([
+                'phone' => $phone !== '' ? $phone : null,
+                'bsuid' => $bsuid !== '' ? $bsuid : null,
+                'name' => $phone !== '' ? 'عميل '.$phone : 'مستخدم واتساب',
+                'marketing_consent_at' => now(),
+            ]);
+        } else {
+            // Fill in whichever identifier we just learned.
+            $updates = [];
+            if ($phone !== '' && ! $customer->phone) {
+                $updates['phone'] = $phone;
+            }
+            if ($bsuid !== '' && ! $customer->bsuid) {
+                $updates['bsuid'] = $bsuid;
+            }
+            if ($updates !== []) {
+                $customer->update($updates);
+            }
+        }
 
         $type = $message['type'] ?? 'text';
         $body = data_get($message, 'text.body');

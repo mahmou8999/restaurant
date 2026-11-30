@@ -101,7 +101,7 @@ class ConversationController extends Controller
                     throw new RuntimeException('تعذّر تحويل التسجيل الصوتي. حاول مرة أخرى.');
                 }
             }
-            $response = $client->sendAudio($customer->phone, $fullPath);
+            $response = $client->sendAudio($customer->recipientId(), $fullPath);
             $message = WhatsappMessage::create([
                 'customer_id' => $customer->id,
                 'direction' => 'out',
@@ -114,7 +114,7 @@ class ConversationController extends Controller
                 'meta_payload' => $response,
             ]);
         } else {
-            $response = $client->sendText($customer->phone, $data['body']);
+            $response = $client->sendText($customer->recipientId(), $data['body']);
             $message = WhatsappMessage::create([
                 'customer_id' => $customer->id,
                 'direction' => 'out',
@@ -154,7 +154,7 @@ class ConversationController extends Controller
      */
     public function block(Customer $customer, MetaClient $client)
     {
-        $result = $client->blockUser($customer->phone);
+        $result = $client->blockUser($customer->recipientId());
         $added = data_get($result, 'block_users.added_users', []);
         if ($added === []) {
             $failed = data_get($result, 'block_users.failed_users.0.errors.0', []);
@@ -169,7 +169,7 @@ class ConversationController extends Controller
     /** Unblock a previously blocked customer on WhatsApp (Meta). */
     public function unblock(Customer $customer, MetaClient $client)
     {
-        $client->unblockUser($customer->phone);
+        $client->unblockUser($customer->recipientId());
         $customer->update(['blocked' => false]);
 
         return response()->json(['message' => 'تم إلغاء حظر الرقم.', 'customer' => $customer->fresh()]);
