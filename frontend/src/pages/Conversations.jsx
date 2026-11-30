@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { FiArrowRight, FiCheck, FiMic, FiPause, FiPlay, FiSlash, FiTrash2 } from 'react-icons/fi'
+import { FiArrowRight, FiCamera, FiCheck, FiCornerUpLeft, FiEdit2, FiFile, FiMapPin, FiMic, FiMoreHorizontal, FiPaperclip, FiPause, FiPlay, FiShare, FiSlash, FiTrash2, FiX } from 'react-icons/fi'
 import api, { errorMessage, listOf, payloadOf } from '../lib/api'
 import { formatTime } from '../lib/format'
-import { Alert, Button, Card, EmptyState, Input, LoadingState, Spinner } from '../components/ui'
+import { Alert, Button, Card, EmptyState, Input, LoadingState, Modal, Spinner } from '../components/ui'
 
 function VoiceNote({ messageId, label }) {
   const [playing, setPlaying] = useState(false)
@@ -55,6 +55,175 @@ function VoiceNote({ messageId, label }) {
   )
 }
 
+// Generic labels the backend stores as the message body for media messages
+// (no real caption). A real caption is shown under the media; a generic
+// label is not.
+const GENERIC_LABELS = new Set(['صورة', 'فيديو', 'ملف', 'رسالة وسائط', 'رسالة صوتية'])
+
+// meta_payload is an object (or null); parse defensively if it ever arrives
+// as a JSON string.
+const metaPayload = (message) => {
+  const raw = message?.meta_payload
+  if (!raw) return {}
+  if (typeof raw === 'string') {
+    try {
+      return JSON.parse(raw)
+    } catch {
+      return {}
+    }
+  }
+  return raw
+}
+
+// Fetch a stored media file as a blob (same pattern as VoiceNote) and render
+// it by type: image/sticker as a clickable image, video with controls,
+// document as a download row.
+function MediaAttachment({ message }) {
+  const [url, setUrl] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    let objectUrl = null
+    const load = async () => {
+      setLoading(true)
+      setFailed(false)
+      try {
+        const res = await api.get(`/media/${message.id}`, { responseType: 'blob' })
+        objectUrl = window.URL.createObjectURL(res.data)
+        if (alive) setUrl(objectUrl)
+      } catch {
+        if (alive) setFailed(true)
+      } finally {
+        if (alive) setLoading(false)
+      }
+    }
+    load()
+    return () => {
+      alive = false
+      if (objectUrl) window.URL.revokeObjectURL(objectUrl)
+    }
+  }, [message.id])
+
+  if (loading) {
+    return (
+      <span className="inline-flex items-center gap-2 py-1 text-stone-500">
+        <Spinner className="h-4 w-4" /> جارٍ تحميل الوسائط...
+      </span>
+    )
+  }
+  if (failed || !url) {
+    return <p className="text-stone-500">تعذّر تحميل الوسائط</p>
+  }
+  if (message.type === 'video') {
+    return <video controls src={url} preload="metadata" className="max-w-full rounded-xl" />
+  }
+  if (message.type === 'document') {
+    const label = message.body && !GENERIC_LABELS.has(message.body) ? message.body : 'ملف'
+    return (
+      <span className="flex items-center gap-2 rounded-xl bg-white/70 px-3 py-2 ring-1 ring-stone-200">
+        <FiFile size={18} className="shrink-0 text-stone-500" />
+        <span className="min-w-0 flex-1 truncate font-bold text-stone-700">{label}</span>
+        <a href={url} download className="shrink-0 font-bold text-brand-700 hover:underline">
+          تحميل
+        </a>
+      </span>
+    )
+  }
+  // image + sticker
+  return (
+    <a href={url} target="_blank" rel="noreferrer">
+      <img src={url} alt={message.body || 'صورة'} className="max-w-full rounded-xl" />
+    </a>
+  )
+}
+
+function LocationCard({ location }) {
+  if (!location) return null
+  const { latitude, longitude, name, address } = location
+  return (
+    <div className="rounded-xl bg-white/70 p-2.5 text-stone-800 ring-1 ring-stone-200">
+      <p className="flex items-center gap-1.5 font-bold">
+        <FiMapPin size={15} className="shrink-0 text-red-500" /> {name || 'موقع'}
+      </p>
+      {address && <p className="mt-0.5 text-xs text-stone-600">{address}</p>}
+      <p className="mt-0.5 text-xs text-stone-500" dir="ltr">
+        {latitude}, {longitude}
+      </p>
+      <a
+        href={`https://www.google.com/maps?q=${latitude},${longitude}`}
+        target="_blank"
+        rel="noreferrer"
+        className="mt-1 inline-block text-xs font-bold text-brand-700 hover:underline"
+      >
+        فتح في خرائط جوجل
+      </a>
+    </div>
+  )
+}
+
+// Everything inside one chat bubble: forwarded label, quoted reply,
+// media/location/text content, caption, time + read ticks + edited label.
+function MessageContent({ message }) {
+  const mp = metaPayload(message)
+  const out = message.direction === 'out'
+  const quoted = mp.context?.quoted_body
+  const showCaption = message.body && !GENERIC_LABELS.has(message.body)
+  return (
+    <>
+      {mp.forwarded && (
+        <span className="mb-1 flex items-center gap-1 text-[11px] text-stone-500">
+          <FiShare size={11} /> تمت إعادة التوجيه
+        </span>
+      )}
+      {quoted && (
+        <div className="mb-1.5 rounded-lg border-s-2 border-brand-600 bg-black/5 px-2.5 py-1.5 text-xs text-stone-600">
+          <p className="line-clamp-2 whitespace-pre-wrap">{quoted}</p>
+        </div>
+      )}
+      {message.type === 'audio' ? (
+        <VoiceNote messageId={message.id} label={message.body} />
+      ) : message.type === 'image' || message.type === 'video' || message.type === 'document' || message.type === 'sticker' ? (
+        <>
+          <MediaAttachment message={message} />
+          {showCaption && message.type !== 'document' && (
+            <p className="mt-1.5 whitespace-pre-wrap leading-relaxed text-stone-800">{message.body}</p>
+          )}
+        </>
+      ) : message.type === 'location' ? (
+        <>
+          <LocationCard location={mp.location} />
+          {showCaption && (
+            <p className="mt-1.5 whitespace-pre-wrap leading-relaxed text-stone-800">{message.body}</p>
+          )}
+        </>
+      ) : (
+        <p className="whitespace-pre-wrap leading-relaxed text-stone-800">{message.body}</p>
+      )}
+      <p className="mt-1 flex items-center gap-0.5 text-left text-[11px] text-stone-500" dir="ltr">
+        {formatTime(message.created_at)}
+        {mp.edited && <span className="ms-1">• تم التعديل</span>}
+        {out && message.status === 'read' ? (
+          <span className="ms-1 flex items-center text-sky-500">
+            <FiCheck size={13} />
+            <FiCheck size={13} className="-ms-1.5" />
+          </span>
+        ) : out && message.status === 'delivered' ? (
+          <span className="ms-1 flex items-center">
+            <FiCheck size={13} />
+            <FiCheck size={13} className="-ms-1.5" />
+          </span>
+        ) : out ? (
+          <FiCheck size={13} className="ms-1" />
+        ) : (
+          ''
+        )}
+      </p>
+    </>
+  )
+}
+
 export default function Conversations() {
   const [customers, setCustomers] = useState([])
   const [activeId, setActiveId] = useState(null)
@@ -66,6 +235,19 @@ export default function Conversations() {
   const [search, setSearch] = useState('')
   const [reply, setReply] = useState('')
   const [sending, setSending] = useState(false)
+  const [sendingLocation, setSendingLocation] = useState(false)
+  // Per-message ⋯ menu, reply banner, edit mode, forward modal.
+  const [openMenuId, setOpenMenuId] = useState(null)
+  const [replyingTo, setReplyingTo] = useState(null)
+  const [editingMessage, setEditingMessage] = useState(null)
+  const [forwardingMessage, setForwardingMessage] = useState(null)
+  const [forwardSearch, setForwardSearch] = useState('')
+  const [forwardCustomers, setForwardCustomers] = useState([])
+  const [forwardLoading, setForwardLoading] = useState(false)
+  const [forwardSending, setForwardSending] = useState(false)
+  const [success, setSuccess] = useState('')
+  const fileInputRef = useRef(null)
+  const cameraInputRef = useRef(null)
   // The ping refetch must keep the current search query, or it would reset
   // the list to all conversations while the user is searching.
   const searchRef = useRef('')
@@ -182,8 +364,18 @@ export default function Conversations() {
     setSending(true)
     setError('')
     try {
-      await api.post(`/conversations/${activeId}/messages`, { type: 'text', body: reply.trim() })
-      setReply('')
+      if (editingMessage) {
+        // Edit mode: PATCH the system's copy of our own text message.
+        await api.patch(`/conversations/${activeId}/messages/${editingMessage.id}`, { body: reply.trim() })
+        setReply('')
+        setEditingMessage(null)
+      } else {
+        const payload = { type: 'text', body: reply.trim() }
+        if (replyingTo) payload.reply_to = replyingTo.id
+        await api.post(`/conversations/${activeId}/messages`, payload)
+        setReply('')
+        setReplyingTo(null)
+      }
       await loadChat(activeId, false)
       loadList()
     } catch (err) {
@@ -214,6 +406,141 @@ export default function Conversations() {
     } finally {
       setSending(false)
     }
+  }
+
+  // --- Message actions: reply / edit / delete / forward ---
+
+  const startReply = (message) => {
+    setOpenMenuId(null)
+    setEditingMessage(null)
+    setReplyingTo(message)
+  }
+
+  const startEdit = (message) => {
+    setOpenMenuId(null)
+    setReplyingTo(null)
+    setEditingMessage(message)
+    setReply(message.body || '')
+  }
+
+  const cancelEdit = () => {
+    setEditingMessage(null)
+    setReply('')
+  }
+
+  // Delete one message from the system only — Meta has no delete endpoint,
+  // so the message stays on the customer's phone.
+  const deleteMessage = async (message) => {
+    setOpenMenuId(null)
+    if (!window.confirm('حذف هذه الرسالة من النظام؟ (ستبقى على هاتف العميل)')) return
+    try {
+      await api.delete(`/conversations/${activeId}/messages/${message.id}`)
+      setMessages((list) => list.filter((m) => m.id !== message.id))
+    } catch (err) {
+      setError(errorMessage(err))
+    }
+  }
+
+  const openForward = (message) => {
+    setOpenMenuId(null)
+    setForwardSearch('')
+    setForwardingMessage(message)
+  }
+
+  const loadForwardCustomers = async (q = '') => {
+    setForwardLoading(true)
+    try {
+      const res = await api.get('/customers', { params: { search: q || undefined, per_page: 8 } })
+      setForwardCustomers(listOf(payloadOf(res)))
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setForwardLoading(false)
+    }
+  }
+
+  const doForward = async (target) => {
+    if (!forwardingMessage || !activeId) return
+    setForwardSending(true)
+    try {
+      await api.post(`/conversations/${activeId}/messages/${forwardingMessage.id}/forward`, {
+        target_customer_id: target.id,
+      })
+      setForwardingMessage(null)
+      setSuccess(`تمت إعادة توجيه الرسالة إلى ${displayName(target)}`)
+      setTimeout(() => setSuccess(''), 5000)
+      loadList()
+    } catch (err) {
+      setError(errorMessage(err))
+      setForwardingMessage(null)
+    } finally {
+      setForwardSending(false)
+    }
+  }
+
+  // --- Send media / location ---
+
+  const sendMediaFile = async (file) => {
+    if (!file || !activeId) return
+    const type = file.type?.startsWith('image/')
+      ? 'image'
+      : file.type?.startsWith('video/')
+        ? 'video'
+        : 'document'
+    setSending(true)
+    setError('')
+    try {
+      const formData = new FormData()
+      formData.append('type', type)
+      formData.append('file', file)
+      if (reply.trim()) formData.append('caption', reply.trim())
+      if (replyingTo) formData.append('reply_to', replyingTo.id)
+      await api.post(`/conversations/${activeId}/messages`, formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      })
+      setReply('')
+      setReplyingTo(null)
+      await loadChat(activeId, false)
+      loadList()
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const sendLocation = () => {
+    if (!activeId || sendingLocation) return
+    if (!navigator.geolocation) {
+      setError('تعذّر تحديد موقعك. فعّل الموقع في المتصفح وحاول تاني.')
+      return
+    }
+    setSendingLocation(true)
+    setError('')
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const payload = {
+            type: 'location',
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+          }
+          if (replyingTo) payload.reply_to = replyingTo.id
+          await api.post(`/conversations/${activeId}/messages`, payload)
+          setReplyingTo(null)
+          await loadChat(activeId, false)
+          loadList()
+        } catch (err) {
+          setError(errorMessage(err))
+        } finally {
+          setSendingLocation(false)
+        }
+      },
+      () => {
+        setError('تعذّر تحديد موقعك. فعّل الموقع في المتصفح وحاول تاني.')
+        setSendingLocation(false)
+      },
+    )
   }
 
   // In-browser voice recording (MediaRecorder) — no file picker. Press the
@@ -362,6 +689,19 @@ export default function Conversations() {
     setActiveId(null)
     setActiveCustomer(null)
     setMessages([])
+    setReplyingTo(null)
+    setEditingMessage(null)
+    setReply('')
+    setOpenMenuId(null)
+  }
+
+  // Opening another chat clears any in-progress reply / edit state.
+  const openChat = (id) => {
+    setReplyingTo(null)
+    setEditingMessage(null)
+    setReply('')
+    setOpenMenuId(null)
+    loadChat(id)
   }
 
   // Delete the whole conversation from the system (local copy only —
@@ -441,6 +781,16 @@ export default function Conversations() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search])
 
+  // Forward modal: search customers as you type.
+  useEffect(() => {
+    if (!forwardingMessage) return
+    const timer = setTimeout(() => {
+      loadForwardCustomers(forwardSearch)
+    }, 300)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [forwardSearch, forwardingMessage])
+
   const filtered = customers.filter(
     (c) =>
       !search.trim() ||
@@ -454,6 +804,11 @@ export default function Conversations() {
       {error && (
         <div className="mb-4">
           <Alert>{error}</Alert>
+        </div>
+      )}
+      {success && (
+        <div className="mb-4">
+          <Alert type="success">{success}</Alert>
         </div>
       )}
 
@@ -478,7 +833,7 @@ export default function Conversations() {
                 return (
                   <li key={customer.id}>
                     <button
-                      onClick={() => loadChat(customer.id)}
+                      onClick={() => openChat(customer.id)}
                       className={`w-full px-4 py-3 text-right transition-colors hover:bg-stone-50 ${
                         activeId === customer.id ? 'bg-brand-50/70' : ''
                       }`}
@@ -564,36 +919,63 @@ export default function Conversations() {
                 ) : (
                   messages.map((message) => {
                     const out = message.direction === 'out'
+                    const menuOpen = openMenuId === message.id
+                    const menuButton = (
+                      <button
+                        onClick={() => setOpenMenuId(menuOpen ? null : message.id)}
+                        className="mt-1 shrink-0 rounded-full p-1.5 text-stone-500 transition-colors hover:bg-white/80 hover:text-stone-800"
+                        title="خيارات الرسالة"
+                        aria-label="خيارات الرسالة"
+                      >
+                        <FiMoreHorizontal size={17} />
+                      </button>
+                    )
                     return (
                       <div key={message.id} className={`flex ${out ? 'justify-start' : 'justify-end'}`}>
-                        <div
-                          className={`max-w-[75%] rounded-2xl px-3.5 py-2.5 text-sm shadow-sm ${
-                            out ? 'bubble-out' : 'bubble-in'
-                          }`}
-                        >
-                          {message.type === 'audio' ? (
-                            <VoiceNote messageId={message.id} label={message.body} />
-                          ) : (
-                            <p className="whitespace-pre-wrap leading-relaxed text-stone-800">{message.body}</p>
+                        <div className="relative flex max-w-[85%] items-start gap-1">
+                          {!out && menuButton}
+                          <div
+                            className={`min-w-0 flex-1 rounded-2xl px-3.5 py-2.5 text-sm shadow-sm ${
+                              out ? 'bubble-out' : 'bubble-in'
+                            }`}
+                          >
+                            <MessageContent message={message} />
+                          </div>
+                          {out && menuButton}
+                          {menuOpen && (
+                            <div
+                              className={`absolute top-9 z-30 min-w-[170px] rounded-xl bg-white py-1 shadow-pop ring-1 ring-stone-200 ${
+                                out ? 'left-0' : 'right-0'
+                              }`}
+                            >
+                              <button
+                                onClick={() => startReply(message)}
+                                className="flex w-full items-center gap-2 px-3 py-2 text-right text-sm text-stone-700 hover:bg-stone-50"
+                              >
+                                <FiCornerUpLeft size={15} /> رد
+                              </button>
+                              <button
+                                onClick={() => openForward(message)}
+                                className="flex w-full items-center gap-2 px-3 py-2 text-right text-sm text-stone-700 hover:bg-stone-50"
+                              >
+                                <FiShare size={15} /> إعادة توجيه
+                              </button>
+                              {out && message.type === 'text' && (
+                                <button
+                                  onClick={() => startEdit(message)}
+                                  className="flex w-full items-center gap-2 px-3 py-2 text-right text-sm text-stone-700 hover:bg-stone-50"
+                                >
+                                  <FiEdit2 size={15} /> تعديل
+                                </button>
+                              )}
+                              <button
+                                onClick={() => deleteMessage(message)}
+                                className="flex w-full items-center gap-2 px-3 py-2 text-right text-sm text-red-600 hover:bg-red-50"
+                              >
+                                <FiTrash2 size={15} /> حذف
+                              </button>
+                            </div>
                           )}
-                          <p className="mt-1 flex items-center gap-0.5 text-left text-[11px] text-stone-500" dir="ltr">
-                            {formatTime(message.created_at)}
-                            {out && message.status === 'read' ? (
-                              <span className="ms-1 flex items-center text-sky-500">
-                                <FiCheck size={13} />
-                                <FiCheck size={13} className="-ms-1.5" />
-                              </span>
-                            ) : out && message.status === 'delivered' ? (
-                              <span className="ms-1 flex items-center">
-                                <FiCheck size={13} />
-                                <FiCheck size={13} className="-ms-1.5" />
-                              </span>
-                            ) : out ? (
-                              <FiCheck size={13} className="ms-1" />
-                            ) : (
-                              ''
-                            )}
-                          </p>
                         </div>
                       </div>
                     )
@@ -602,7 +984,7 @@ export default function Conversations() {
                 <div ref={chatEndRef} />
               </div>
 
-              <div className="border-t border-stone-100 p-3">
+              <div className="sticky bottom-0 z-10 border-t border-stone-100 bg-white p-3">
                 {recordingError && (
                   <div className="mb-2 rounded-xl bg-red-50 px-3 py-2 text-sm font-bold text-red-700">
                     {recordingError}
@@ -646,32 +1028,155 @@ export default function Conversations() {
                     </div>
                   </div>
                 )}
+                {replyingTo && !editingMessage && (
+                  <div className="mb-2 flex items-center justify-between gap-2 rounded-xl bg-brand-50 px-3 py-2 text-sm">
+                    <span className="min-w-0 truncate text-stone-700">
+                      <span className="font-bold">رد على: </span>
+                      {replyingTo.body || 'رسالة وسائط'}
+                    </span>
+                    <button
+                      onClick={() => setReplyingTo(null)}
+                      className="shrink-0 rounded-lg p-1 text-stone-500 hover:bg-white"
+                      aria-label="إلغاء الرد"
+                    >
+                      <FiX size={16} />
+                    </button>
+                  </div>
+                )}
+                {editingMessage && (
+                  <div className="mb-2 flex items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-sm">
+                    <span className="font-bold text-amber-800">تعديل الرسالة</span>
+                    <button
+                      onClick={cancelEdit}
+                      className="shrink-0 rounded-lg p-1 text-stone-500 hover:bg-white"
+                      aria-label="إلغاء التعديل"
+                    >
+                      <FiX size={16} />
+                    </button>
+                  </div>
+                )}
                 <form onSubmit={sendText} className="flex gap-2">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    className={`shrink-0 ${isRecording ? 'bg-red-100 text-red-700 ring-red-300' : ''}`}
-                    onClick={isRecording ? stopRecording : startRecording}
-                    title={isRecording ? 'إيقاف التسجيل' : 'تسجيل رسالة صوتية'}
-                    disabled={activeCustomer.blocked}
-                  >
-                    <FiMic size={17} />
-                  </Button>
+                  {!editingMessage && (
+                    <>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className={`shrink-0 ${isRecording ? 'bg-red-100 text-red-700 ring-red-300' : ''}`}
+                        onClick={isRecording ? stopRecording : startRecording}
+                        title={isRecording ? 'إيقاف التسجيل' : 'تسجيل رسالة صوتية'}
+                        disabled={activeCustomer.blocked}
+                      >
+                        <FiMic size={17} />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="shrink-0"
+                        onClick={() => fileInputRef.current?.click()}
+                        title="إرفاق صورة أو فيديو أو ملف"
+                        disabled={activeCustomer.blocked || sending}
+                      >
+                        <FiPaperclip size={17} />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="shrink-0"
+                        onClick={() => cameraInputRef.current?.click()}
+                        title="التقاط صورة بالكاميرا"
+                        disabled={activeCustomer.blocked || sending}
+                      >
+                        <FiCamera size={17} />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="shrink-0"
+                        onClick={sendLocation}
+                        title="إرسال موقعي الحالي"
+                        disabled={activeCustomer.blocked || sending || sendingLocation}
+                      >
+                        <FiMapPin size={17} />
+                      </Button>
+                    </>
+                  )}
                   <Input
                     value={reply}
                     onChange={(e) => setReply(e.target.value)}
-                    placeholder={activeCustomer.blocked ? 'هذا العميل محظور — ألغِ الحظر للمراسلة' : 'اكتب ردك هنا...'}
+                    placeholder={
+                      editingMessage
+                        ? 'عدّل الرسالة...'
+                        : activeCustomer.blocked
+                          ? 'هذا العميل محظور — ألغِ الحظر للمراسلة'
+                          : 'اكتب ردك هنا...'
+                    }
                     disabled={activeCustomer.blocked}
                   />
                   <Button type="submit" disabled={sending || !reply.trim() || activeCustomer.blocked} className="shrink-0">
-                    إرسال
+                    {editingMessage ? 'حفظ التعديل' : 'إرسال'}
                   </Button>
                 </form>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.txt"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0]
+                    if (f) sendMediaFile(f)
+                    e.target.value = ''
+                  }}
+                />
+                <input
+                  ref={cameraInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0]
+                    if (f) sendMediaFile(f)
+                    e.target.value = ''
+                  }}
+                />
               </div>
             </>
           )}
         </Card>
       </div>
+
+      {/* Click-away layer for the open message menu */}
+      {openMenuId !== null && <div className="fixed inset-0 z-20" onClick={() => setOpenMenuId(null)} />}
+
+      <Modal open={!!forwardingMessage} onClose={() => setForwardingMessage(null)} title="إعادة توجيه">
+        <Input
+          value={forwardSearch}
+          onChange={(e) => setForwardSearch(e.target.value)}
+          placeholder="ابحث عن عميل بالاسم أو الرقم..."
+        />
+        {forwardLoading ? (
+          <LoadingState />
+        ) : forwardCustomers.length === 0 ? (
+          <EmptyState title="لا يوجد عملاء" subtitle="جرّب كلمة بحث مختلفة." />
+        ) : (
+          <ul className="mt-3 divide-y divide-stone-50">
+            {forwardCustomers.map((customer) => (
+              <li key={customer.id}>
+                <button
+                  onClick={() => doForward(customer)}
+                  disabled={forwardSending}
+                  className="w-full px-3 py-2.5 text-right transition-colors hover:bg-stone-50 disabled:opacity-50"
+                >
+                  <span className="block truncate font-bold text-stone-900">{displayName(customer)}</span>
+                  <span className="mt-0.5 block truncate text-xs text-stone-600" dir="ltr">
+                    {displaySub(customer)}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Modal>
     </div>
   )
 }

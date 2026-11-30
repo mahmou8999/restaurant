@@ -68,9 +68,11 @@ class ConversationController extends Controller
     }
 
     /**
-     * Reply to a customer. Free-form text (or a voice note) is allowed here
-     * because it is a reply inside the customer-service context. Meta only
-     * accepts it inside the 24h window — Meta's error is returned otherwise.
+     * Reply to a customer. Free-form messages are allowed here because it
+     * is a reply inside the customer-service context. Meta only accepts
+     * them inside the 24h window — Meta's error is returned otherwise.
+     * Types: text, audio (voice note), image, video, document (file),
+     * location. `reply_to` is the local id of the message being quoted.
      */
     public function reply(Request $request, Customer $customer, MetaClient $client)
     {
@@ -78,10 +80,36 @@ class ConversationController extends Controller
             return response()->json(['message' => 'هذا العميل محظور. ألغِ الحظر أولًا لإرسال رسائل له.'], 422);
         }
         $data = $request->validate([
-            'type' => ['required', 'string', 'in:text,audio'],
+            'type' => ['required', 'string', 'in:text,audio,image,video,document,location'],
             'body' => ['required_if:type,text', 'nullable', 'string', 'max:4000'],
+            'caption' => ['nullable', 'string', 'max:1000'],
             'audio' => ['required_if:type,audio', 'nullable', 'file', 'mimes:m4a,mp3,ogg,opus,wav,aac,webm,mp4', 'max:16384'],
+            'file' => ['required_if:type,image,video,document', 'nullable', 'file', 'max:102400'],
+            'latitude' => ['required_if:type,location', 'nullable', 'numeric', 'between:-90,90'],
+            'longitude' => ['required_if:type,location', 'nullable', 'numeric', 'between:-180,180'],
+            'name' => ['nullable', 'string', 'max:255'],
+            'address' => ['nullable', 'string', 'max:500'],
+            'reply_to' => ['nullable', 'integer', 'exists:whatsapp_messages,id'],
         ]);
+
+        // Resolve the quoted message (reply): Meta needs its wamid as the
+        // context, and the system stores the quoted text for display.
+        $replyToWamid = null;
+        $quoted = null;
+        if (! empty($data['reply_to'])) {
+            $quoted = WhatsappMessage::where('id', $data['reply_to'])
+                ->where('customer_id', $customer->id)
+                ->first();
+            if ($quoted) {
+                $replyToWamid = $quoted->meta_message_id;
+            }
+        }
+        $contextPayload = $quoted ? [
+            'message_id' => $quoted->meta_message_id,
+            'quoted_body' => $quoted->body,
+            'quoted_direction' => $quoted->direction,
+            'quoted_type' => $quoted->type,
+        ] : null;
 
         if ($data['type'] === 'audio') {
             $path = $request->file('audio')->store('whatsapp-media', 'local');
@@ -121,7 +149,7 @@ class ConversationController extends Controller
                     throw new RuntimeException('تعذّر تحويل التسجيل الصوتي. حاول مرة أخرى.');
                 }
             }
-            $response = $client->sendAudio($customer->recipientId(), $fullPath);
+            $response = $client->sendAudio($customer->recipientId(), $fullPath, $replyToWamid);
             $message = WhatsappMessage::create([
                 'customer_id' => $customer->id,
                 'direction' => 'out',
@@ -131,10 +159,55 @@ class ConversationController extends Controller
                 'body' => 'رسالة صوتية',
                 'meta_message_id' => data_get($response, 'messages.0.id'),
                 'status' => 'sent',
-                'meta_payload' => $response,
+                'meta_payload' => array_merge($response, $contextPayload ? ['context' => $contextPayload] : []),
+            ]);
+        } elseif (in_array($data['type'], ['image', 'video', 'document'], true)) {
+            $type = $data['type'];
+            $file = $request->file('file');
+            $path = $file->store('whatsapp-media', 'local');
+            $fullPath = Storage::disk('local')->path($path);
+            $caption = $data['caption'] ?? null;
+            $response = $client->sendMedia($customer->recipientId(), $type, $fullPath, $caption, $replyToWamid);
+            $labels = ['image' => 'صورة', 'video' => 'فيديو', 'document' => 'ملف'];
+            $message = WhatsappMessage::create([
+                'customer_id' => $customer->id,
+                'direction' => 'out',
+                'type' => $type,
+                'media_type' => $type,
+                'media_path' => $path,
+                'body' => $caption !== null && $caption !== '' ? $caption : $labels[$type],
+                'meta_message_id' => data_get($response, 'messages.0.id'),
+                'status' => 'sent',
+                'meta_payload' => array_merge($response, $contextPayload ? ['context' => $contextPayload] : []),
+            ]);
+        } elseif ($data['type'] === 'location') {
+            $response = $client->sendLocation(
+                $customer->recipientId(),
+                (float) $data['latitude'],
+                (float) $data['longitude'],
+                $data['name'] ?? null,
+                $data['address'] ?? null,
+                $replyToWamid
+            );
+            $label = $data['name'] ?? 'موقع';
+            $message = WhatsappMessage::create([
+                'customer_id' => $customer->id,
+                'direction' => 'out',
+                'type' => 'location',
+                'body' => $label,
+                'meta_message_id' => data_get($response, 'messages.0.id'),
+                'status' => 'sent',
+                'meta_payload' => array_merge($response, [
+                    'location' => [
+                        'latitude' => (float) $data['latitude'],
+                        'longitude' => (float) $data['longitude'],
+                        'name' => $data['name'] ?? null,
+                        'address' => $data['address'] ?? null,
+                    ],
+                ], $contextPayload ? ['context' => $contextPayload] : []),
             ]);
         } else {
-            $response = $client->sendText($customer->recipientId(), $data['body']);
+            $response = $client->sendText($customer->recipientId(), $data['body'], $replyToWamid);
             $message = WhatsappMessage::create([
                 'customer_id' => $customer->id,
                 'direction' => 'out',
@@ -142,11 +215,151 @@ class ConversationController extends Controller
                 'body' => $data['body'],
                 'meta_message_id' => data_get($response, 'messages.0.id'),
                 'status' => 'sent',
-                'meta_payload' => $response,
+                'meta_payload' => array_merge($response, $contextPayload ? ['context' => $contextPayload] : []),
             ]);
         }
 
         return response()->json($message, 201);
+    }
+
+    /**
+     * Delete ONE message from the system (local only). Meta's official
+     * Cloud API has no endpoint to delete or unsend a message that was
+     * already sent, so the message stays on the customer's phone — this
+     * only removes it from the system's Conversations view (and deletes
+     * its stored media file).
+     */
+    public function deleteMessage(Customer $customer, WhatsappMessage $message)
+    {
+        if ($message->customer_id !== $customer->id) {
+            abort(404);
+        }
+        if ($message->media_path) {
+            Storage::disk('local')->delete($message->media_path);
+        }
+        $message->delete();
+
+        return response()->json(['message' => 'تم حذف الرسالة من النظام.']);
+    }
+
+    /**
+     * Edit the text of an OUTBOUND text message (local only). Meta's
+     * official Cloud API has no endpoint to edit a message that was
+     * already sent, so the customer's phone keeps the original text —
+     * this only changes what the system shows, marked as edited.
+     */
+    public function editMessage(Request $request, Customer $customer, WhatsappMessage $message)
+    {
+        if ($message->customer_id !== $customer->id) {
+            abort(404);
+        }
+        if ($message->direction !== 'out' || $message->type !== 'text') {
+            return response()->json(['message' => 'التعديل متاح فقط لرسائلك النصية.'], 422);
+        }
+        $data = $request->validate([
+            'body' => ['required', 'string', 'max:4000'],
+        ]);
+        $payload = $message->meta_payload ?? [];
+        $payload['edited'] = true;
+        $payload['edited_at'] = now()->toIso8601String();
+        $message->update(['body' => $data['body'], 'meta_payload' => $payload]);
+
+        return response()->json($message->fresh());
+    }
+
+    /**
+     * Forward a message to another customer (re-send its content as a new
+     * message). Meta has no native forward on the Cloud API, so the
+     * forwarded copy is sent as a fresh message (no "Forwarded" label on
+     * the recipient's phone). Free-form forwards need an open 24h window
+     * with the target customer, otherwise Meta returns 131047.
+     */
+    public function forwardMessage(Request $request, Customer $customer, WhatsappMessage $message, MetaClient $client)
+    {
+        if ($message->customer_id !== $customer->id) {
+            abort(404);
+        }
+        $data = $request->validate([
+            'target_customer_id' => ['required', 'integer', 'exists:customers,id'],
+        ]);
+        $target = Customer::findOrFail($data['target_customer_id']);
+        if ($target->blocked) {
+            return response()->json(['message' => 'العميل المستلم محظور.'], 422);
+        }
+
+        $payload = ['forwarded' => true];
+        if ($message->type === 'text') {
+            $response = $client->sendText($target->recipientId(), $message->body);
+            $new = WhatsappMessage::create([
+                'customer_id' => $target->id,
+                'direction' => 'out',
+                'type' => 'text',
+                'body' => $message->body,
+                'meta_message_id' => data_get($response, 'messages.0.id'),
+                'status' => 'sent',
+                'meta_payload' => array_merge($response, $payload),
+            ]);
+        } elseif ($message->type === 'audio') {
+            $fullPath = $message->media_path ? Storage::disk('local')->path($message->media_path) : null;
+            if (! $fullPath || ! is_file($fullPath)) {
+                return response()->json(['message' => 'ملف الصوت غير موجود على السيرفر.'], 422);
+            }
+            $response = $client->sendAudio($target->recipientId(), $fullPath);
+            $new = WhatsappMessage::create([
+                'customer_id' => $target->id,
+                'direction' => 'out',
+                'type' => 'audio',
+                'media_type' => 'audio',
+                'media_path' => $message->media_path,
+                'body' => 'رسالة صوتية',
+                'meta_message_id' => data_get($response, 'messages.0.id'),
+                'status' => 'sent',
+                'meta_payload' => array_merge($response, $payload),
+            ]);
+        } elseif (in_array($message->type, ['image', 'video', 'document'], true)) {
+            $fullPath = $message->media_path ? Storage::disk('local')->path($message->media_path) : null;
+            if (! $fullPath || ! is_file($fullPath)) {
+                return response()->json(['message' => 'ملف الوسائط غير موجود على السيرفر.'], 422);
+            }
+            $caption = $message->body;
+            $response = $client->sendMedia($target->recipientId(), $message->type, $fullPath, $caption);
+            $new = WhatsappMessage::create([
+                'customer_id' => $target->id,
+                'direction' => 'out',
+                'type' => $message->type,
+                'media_type' => $message->type,
+                'media_path' => $message->media_path,
+                'body' => $caption,
+                'meta_message_id' => data_get($response, 'messages.0.id'),
+                'status' => 'sent',
+                'meta_payload' => array_merge($response, $payload),
+            ]);
+        } elseif ($message->type === 'location') {
+            $loc = $message->meta_payload['location'] ?? null;
+            if (! $loc || ! isset($loc['latitude'], $loc['longitude'])) {
+                return response()->json(['message' => 'بيانات الموقع غير متوفرة.'], 422);
+            }
+            $response = $client->sendLocation(
+                $target->recipientId(),
+                (float) $loc['latitude'],
+                (float) $loc['longitude'],
+                $loc['name'] ?? null,
+                $loc['address'] ?? null
+            );
+            $new = WhatsappMessage::create([
+                'customer_id' => $target->id,
+                'direction' => 'out',
+                'type' => 'location',
+                'body' => $message->body,
+                'meta_message_id' => data_get($response, 'messages.0.id'),
+                'status' => 'sent',
+                'meta_payload' => array_merge($response, $payload, ['location' => $loc]),
+            ]);
+        } else {
+            return response()->json(['message' => 'هذا النوع من الرسائل لا يمكن إعادة توجيهه.'], 422);
+        }
+
+        return response()->json($new, 201);
     }
 
     /**

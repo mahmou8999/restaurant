@@ -43,6 +43,11 @@ Route::prefix('v1')->group(function () {
         Route::get('conversations/ping', [ConversationController::class, 'ping']);
         Route::get('conversations/{customer}', [ConversationController::class, 'show']);
         Route::post('conversations/{customer}/messages', [ConversationController::class, 'reply']);
+        // One-message actions (delete/edit are local-only: Meta's Cloud API
+        // has no endpoint to delete or edit a message already sent).
+        Route::delete('conversations/{customer}/messages/{message}', [ConversationController::class, 'deleteMessage']);
+        Route::patch('conversations/{customer}/messages/{message}', [ConversationController::class, 'editMessage']);
+        Route::post('conversations/{customer}/messages/{message}/forward', [ConversationController::class, 'forwardMessage']);
         Route::delete('conversations/{customer}', [ConversationController::class, 'destroy']);
         Route::post('conversations/{customer}/block', [ConversationController::class, 'block']);
         Route::post('conversations/{customer}/unblock', [ConversationController::class, 'unblock']);

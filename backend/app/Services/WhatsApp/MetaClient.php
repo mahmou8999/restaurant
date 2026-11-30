@@ -65,28 +65,85 @@ class MetaClient
         ]);
     }
 
-    /** Free-form text — only valid as a reply inside the 24h customer-service window. */
-    public function sendText(string $phone, string $body): array
+    /** Free-form text — only valid as a reply inside the 24h customer-service window. $replyTo is the wamid of the message being quoted (reply). */
+    public function sendText(string $phone, string $body, ?string $replyTo = null): array
     {
-        return $this->send([
+        return $this->send($this->withContext([
             'messaging_product' => 'whatsapp',
             ...$this->recipientPayload($phone),
             'type' => 'text',
             'text' => ['body' => $body, 'preview_url' => false],
-        ]);
+        ], $replyTo));
     }
 
     /** Send a voice note: upload the audio file to Meta, then send it as an audio message. */
-    public function sendAudio(string $phone, string $filePath): array
+    public function sendAudio(string $phone, string $filePath, ?string $replyTo = null): array
     {
         $mediaId = $this->uploadMedia($filePath);
 
-        return $this->send([
+        return $this->send($this->withContext([
             'messaging_product' => 'whatsapp',
             ...$this->recipientPayload($phone),
             'type' => 'audio',
             'audio' => ['id' => $mediaId],
-        ]);
+        ], $replyTo));
+    }
+
+    /**
+     * Send an image, video or document: upload the file to Meta, then send
+     * it as a media message with an optional caption. $type is one of
+     * 'image', 'video', 'document'. $replyTo is the wamid being quoted.
+     */
+    public function sendMedia(string $phone, string $type, string $filePath, ?string $caption = null, ?string $replyTo = null): array
+    {
+        $mediaId = $this->uploadMedia($filePath);
+        $media = ['id' => $mediaId];
+        if ($caption !== null && $caption !== '') {
+            $media['caption'] = $caption;
+        }
+        if ($type === 'document') {
+            $media['filename'] = basename($filePath);
+        }
+
+        return $this->send($this->withContext([
+            'messaging_product' => 'whatsapp',
+            ...$this->recipientPayload($phone),
+            'type' => $type,
+            $type => $media,
+        ], $replyTo));
+    }
+
+    /** Send a location (latitude/longitude, optional name/address). $replyTo is the wamid being quoted. */
+    public function sendLocation(string $phone, float $latitude, float $longitude, ?string $name = null, ?string $address = null, ?string $replyTo = null): array
+    {
+        $location = ['latitude' => $latitude, 'longitude' => $longitude];
+        if ($name !== null && $name !== '') {
+            $location['name'] = $name;
+        }
+        if ($address !== null && $address !== '') {
+            $location['address'] = $address;
+        }
+
+        return $this->send($this->withContext([
+            'messaging_product' => 'whatsapp',
+            ...$this->recipientPayload($phone),
+            'type' => 'location',
+            'location' => $location,
+        ], $replyTo));
+    }
+
+    /**
+     * Attach a reply context (quote) to a send payload. $replyTo is the
+     * wamid of the message being replied to; Meta shows it as a quoted
+     * reply on the recipient's phone.
+     */
+    private function withContext(array $payload, ?string $replyTo): array
+    {
+        if ($replyTo !== null && $replyTo !== '') {
+            $payload['context'] = ['message_id' => $replyTo];
+        }
+
+        return $payload;
     }
 
     /**

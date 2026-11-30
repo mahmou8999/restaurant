@@ -195,10 +195,42 @@ class MetaWebhookController extends Controller
         if (in_array($type, ['audio', 'image', 'video', 'document', 'sticker'], true)) {
             $mediaType = $type === 'sticker' ? 'image' : $type;
             $mediaId = data_get($message, $type.'.id') ?? data_get($message, 'audio.id');
-            $body = $type === 'audio' ? 'رسالة صوتية' : 'رسالة وسائط';
+            // A media message can carry a caption — show it instead of the
+            // generic "media message" label.
+            $caption = data_get($message, $type.'.caption');
+            $body = $type === 'audio' ? 'رسالة صوتية' : ($caption ?: 'رسالة وسائط');
             if ($mediaId) {
                 $mediaPath = $this->downloadAndStore((string) $mediaId, $mediaType);
             }
+        }
+
+        // Location messages: store the coordinates so the system can show
+        // them on a map. The raw message (with location) is kept in
+        // meta_payload as well.
+        $locationPayload = null;
+        if ($type === 'location') {
+            $loc = $message['location'] ?? [];
+            $locationPayload = [
+                'latitude' => $loc['latitude'] ?? null,
+                'longitude' => $loc['longitude'] ?? null,
+                'name' => $loc['name'] ?? null,
+                'address' => $loc['address'] ?? null,
+            ];
+            $body = $loc['name'] ?? $loc['address'] ?? 'موقع';
+        }
+
+        // A reply (quote) from the customer: resolve the quoted message so
+        // the system can show what they replied to.
+        $contextPayload = null;
+        $quotedWamid = data_get($message, 'context.id');
+        if ($quotedWamid) {
+            $quoted = WhatsappMessage::where('meta_message_id', $quotedWamid)->first();
+            $contextPayload = [
+                'message_id' => $quotedWamid,
+                'quoted_body' => $quoted?->body,
+                'quoted_direction' => $quoted?->direction,
+                'quoted_type' => $quoted?->type,
+            ];
         }
 
         if ($body === null) {
@@ -212,6 +244,14 @@ class MetaWebhookController extends Controller
             return;
         }
 
+        $payload = $message;
+        if ($locationPayload) {
+            $payload['location'] = $locationPayload;
+        }
+        if ($contextPayload) {
+            $payload['context'] = $contextPayload;
+        }
+
         WhatsappMessage::create([
             'customer_id' => $customer->id,
             'direction' => 'in',
@@ -222,7 +262,7 @@ class MetaWebhookController extends Controller
             'media_path' => $mediaPath,
             'meta_message_id' => $message['id'] ?? null,
             'status' => 'delivered',
-            'meta_payload' => $message,
+            'meta_payload' => $payload,
         ]);
 
         // Opt-out: customer asks to stop receiving messages.
