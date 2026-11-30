@@ -29,7 +29,7 @@ class CustomerController extends Controller
     public function store(Request $request)
     {
         // A customer needs at least one identifier: a phone number, a
-        // username (e.g. "mahmoud_rabie.25"), or both. required_without
+        // username (e.g. "@username"), or both. required_without
         // enforces that. The BSUID is Meta's technical id, auto-filled
         // from the webhook when the user messages; it can also be given.
         $data = $request->validate([
@@ -60,7 +60,7 @@ class CustomerController extends Controller
     {
         // Phone is optional here: a username-only customer has no phone
         // number, and the edit form must be able to save without forcing a
-        // phone in. The username (e.g. "mahmoud_rabie.25") and the BSUID
+        // phone in. The username (e.g. "@username") and the BSUID
         // are editable too. A customer must still end up with at least one
         // identifier (phone, username, or BSUID).
         $data = $request->validate([

@@ -77,8 +77,8 @@ export default function Customers() {
 
   const save = async (e) => {
     e.preventDefault()
-    // A customer needs at least one identifier: a phone number, a username
-    // (e.g. mahmoud_rabie.25), or both. Neither alone is enough.
+    // A customer needs at least one identifier: a phone number, a username,
+    // or both. Neither alone is enough.
     if (!form.phone.trim() && !form.username.trim()) {
       setError('لازم تدخل رقم الجوال أو اليوزر — واحد منهم على الأقل.')
       return

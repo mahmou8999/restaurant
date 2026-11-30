@@ -136,8 +136,8 @@ class MetaWebhookController extends Controller
             return;
         }
 
-        // The human-readable username (e.g. "mahmoud_rabie.25", shown as
-        // @mahmoud_rabie.25) comes from WhatsApp itself in the webhook's
+        // The human-readable username (e.g. "@username", shown as
+        // @username) comes from WhatsApp itself in the webhook's
         // contacts[].profile.username — it is NOT the BSUID number. Match
         // the contact to this message by BSUID (user_id) or phone (wa_id).
         $username = '';
