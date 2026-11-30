@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { FiArrowRight, FiCamera, FiCheck, FiCornerUpLeft, FiEdit, FiFile, FiMapPin, FiMic, FiMoreHorizontal, FiPaperclip, FiPause, FiPlay, FiShare, FiSlash, FiTrash, FiTrash2, FiUser, FiX } from 'react-icons/fi'
+import { FiArrowDown, FiArrowRight, FiCamera, FiCheck, FiCornerUpLeft, FiEdit, FiFile, FiMapPin, FiMic, FiMoreHorizontal, FiPaperclip, FiPause, FiPlay, FiShare, FiSlash, FiTrash, FiTrash2, FiUser, FiX } from 'react-icons/fi'
 import api, { errorMessage, listOf, payloadOf } from '../lib/api'
 import { formatTime } from '../lib/format'
-import { Alert, Button, Card, EmptyState, Input, LoadingState, Modal, Spinner } from '../components/ui'
+import { Alert, Button, EmptyState, Input, LoadingState, Modal, Spinner } from '../components/ui'
 
 function VoiceNote({ messageId, label }) {
   const [playing, setPlaying] = useState(false)
@@ -312,6 +312,11 @@ export default function Conversations() {
   const analyserRef = useRef(null)
   const micRafRef = useRef(null)
   const chatEndRef = useRef(null)
+  // Messages scroll area: WhatsApp-style follow behaviour + scroll-down button.
+  const messagesScrollRef = useRef(null)
+  const [isAtBottom, setIsAtBottom] = useState(true)
+  const forceScrollRef = useRef(false)
+  const lastChatIdRef = useRef(null)
 
   const loadList = async (q = '') => {
     try {
@@ -399,9 +404,41 @@ export default function Conversations() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // Full-bleed chat: the page itself must never scroll — only the messages
+  // area scrolls. Lock html/body scroll while this page is mounted (the
+  // mobile navbar + this page fill exactly 100dvh). Both html and body are
+  // locked so Layout's drawer toggle (which only touches body) cannot
+  // re-enable page scroll. Restored on unmount.
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages])
+    const html = document.documentElement
+    const prevHtml = html.style.overflow
+    const prevBody = document.body.style.overflow
+    html.style.overflow = 'hidden'
+    document.body.style.overflow = 'hidden'
+    return () => {
+      html.style.overflow = prevHtml
+      document.body.style.overflow = prevBody
+    }
+  }, [])
+
+  // WhatsApp-style auto-scroll: only follow new messages when the user is
+  // already at the bottom. If they scrolled up to read older messages, new
+  // arrivals (ping refetch included) must not yank the view down — a
+  // scroll-to-bottom button appears instead. Opening a different chat, or
+  // sending a message yourself, always jumps to the latest message.
+  useEffect(() => {
+    const el = messagesScrollRef.current
+    if (!el) return
+    const chatChanged = lastChatIdRef.current !== activeId
+    lastChatIdRef.current = activeId
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= 40
+    if (forceScrollRef.current || chatChanged || atBottom) {
+      forceScrollRef.current = false
+      chatEndRef.current?.scrollIntoView({ behavior: chatChanged ? 'auto' : 'smooth' })
+      setIsAtBottom(true)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [messages, activeId])
 
   const sendText = async (e) => {
     e.preventDefault()
@@ -422,6 +459,7 @@ export default function Conversations() {
         setReply('')
         setReplyingTo(null)
       }
+      forceScrollRef.current = true
       await loadChat(activeId, false)
       loadList()
     } catch (err) {
@@ -445,6 +483,7 @@ export default function Conversations() {
       })
       if (recorded.url) window.URL.revokeObjectURL(recorded.url)
       setRecorded(null)
+      forceScrollRef.current = true
       await loadChat(activeId, false)
       loadList()
     } catch (err) {
@@ -546,6 +585,7 @@ export default function Conversations() {
       })
       setReply('')
       setReplyingTo(null)
+      forceScrollRef.current = true
       await loadChat(activeId, false)
       loadList()
     } catch (err) {
@@ -574,6 +614,7 @@ export default function Conversations() {
           if (replyingTo) payload.reply_to = replyingTo.id
           await api.post(`/conversations/${activeId}/messages`, payload)
           setReplyingTo(null)
+          forceScrollRef.current = true
           await loadChat(activeId, false)
           loadList()
         } catch (err) {
@@ -731,6 +772,21 @@ export default function Conversations() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // Messages scroll position: true when the messages area is at (or within
+  // 40px of) the bottom. Updated on every scroll of the messages area.
+  const handleMessagesScroll = () => {
+    const el = messagesScrollRef.current
+    if (!el) return
+    setIsAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight <= 40)
+  }
+
+  const scrollToBottom = () => {
+    const el = messagesScrollRef.current
+    if (!el) return
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+    setIsAtBottom(true)
+  }
+
   const closeChat = () => {
     setActiveId(null)
     setActiveCustomer(null)
@@ -848,21 +904,21 @@ export default function Conversations() {
   )
 
   return (
-    <div>
+    <div className="flex h-[calc(100dvh-62px)] flex-col overflow-hidden md:h-dvh">
       {error && (
-        <div className="mb-4">
+        <div className="shrink-0">
           <Alert>{error}</Alert>
         </div>
       )}
       {success && (
-        <div className="mb-4">
+        <div className="shrink-0">
           <Alert type="success">{success}</Alert>
         </div>
       )}
 
-      <div className="grid h-[calc(100dvh-60px)] grid-cols-1 gap-4 p-4 md:h-dvh md:p-5 lg:grid-cols-3">
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-0 lg:grid-cols-3">
         {/* Customer list — hidden on mobile while a chat is open */}
-        <Card className={`flex min-h-0 flex-col overflow-hidden ${activeCustomer ? 'hidden md:block' : ''}`}>
+        <div className={`flex min-h-0 flex-col overflow-hidden bg-white ${activeCustomer ? 'hidden md:block' : ''}`}>
           <div className="shrink-0 border-b border-stone-100 p-3">
             <Input
               value={search}
@@ -907,10 +963,10 @@ export default function Conversations() {
               })}
             </ul>
           )}
-        </Card>
+        </div>
 
         {/* Chat — hidden on mobile until a conversation is picked */}
-        <Card className={`${activeCustomer ? 'flex' : 'hidden md:flex'} min-h-0 flex-col overflow-hidden lg:col-span-2`}>
+        <div className={`${activeCustomer ? 'flex' : 'hidden md:flex'} min-h-0 flex-col overflow-hidden bg-white lg:col-span-2 lg:border-s lg:border-sand-line`}>
           {!activeCustomer ? (
             <EmptyState title="اختر محادثة" subtitle="اختر عميلاً من القائمة لعرض الرسائل والرد عليه." />
           ) : (
@@ -967,7 +1023,12 @@ export default function Conversations() {
                 </div>
               </div>
 
-              <div className="thin-scroll min-h-0 flex-1 space-y-3 overflow-y-auto bg-[#f0ebe3] p-4">
+              <div className="relative min-h-0 flex-1">
+                <div
+                  ref={messagesScrollRef}
+                  onScroll={handleMessagesScroll}
+                  className="thin-scroll absolute inset-0 space-y-3 overflow-y-auto bg-[#f0ebe3] p-4"
+                >
                 {loadingChat ? (
                   <LoadingState />
                 ) : messages.length === 0 ? (
@@ -1054,6 +1115,18 @@ export default function Conversations() {
                   })
                 )}
                 <div ref={chatEndRef} />
+                </div>
+                {activeCustomer && !isAtBottom && !attachMenuOpen && (
+                  <button
+                    type="button"
+                    onClick={scrollToBottom}
+                    className="absolute bottom-4 left-4 z-30 flex h-11 w-11 items-center justify-center rounded-full bg-white text-brand-700 shadow-pop ring-1 ring-stone-200 transition-transform hover:scale-105"
+                    aria-label="الانتقال إلى آخر رسالة"
+                    title="آخر الرسائل"
+                  >
+                    <FiArrowDown size={20} />
+                  </button>
+                )}
               </div>
 
               <div className="sticky bottom-0 z-10 border-t border-stone-100 bg-white p-3">
@@ -1259,7 +1332,7 @@ export default function Conversations() {
               </div>
             </>
           )}
-        </Card>
+        </div>
       </div>
 
       {/* Click-away layer for the open message menu */}
