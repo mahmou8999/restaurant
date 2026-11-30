@@ -173,7 +173,11 @@ class CustomerController extends Controller
                         continue;
                     }
                     foreach ($headerWords[$field] as $word) {
-                        if (str_contains($label, $word)) {
+                        // Match the word itself or its bare form without the
+                        // definite article (e.g. "تليفون" inside "رقم تليفون
+                        // العميل", where the list word is "التليفون").
+                        $bare = str_starts_with($word, 'ال') ? mb_substr($word, 2) : $word;
+                        if (str_contains($label, $word) || str_contains($label, $bare)) {
                             $headerMap[$field] = $col;
                             break 2;
                         }
