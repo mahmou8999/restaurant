@@ -806,6 +806,9 @@ export default function Conversations() {
     setReply('')
     setOpenMenuId(null)
     setAttachMenuOpen(false)
+    // Clear the unread badge at once — the server marks the chat read
+    // when the chat loads, and the ping refetch confirms it.
+    setCustomers((list) => list.map((c) => (c.id === id ? { ...c, unread_count: 0 } : c)))
     loadChat(id)
   }
 
@@ -946,11 +949,28 @@ export default function Conversations() {
                       <span className="flex items-center gap-3">
                         <CustomerAvatar name={displayName(customer)} id={customer.id} />
                         <span className="min-w-0 flex-1">
-                          <span className="flex items-center justify-between gap-2">
-                            <span className="min-w-0 truncate font-bold text-stone-900">{displayName(customer)}</span>
-                            <span className="shrink-0 text-xs text-stone-600">{last ? formatTime(last.created_at) : ''}</span>
+                          <span className="flex items-start justify-between gap-2">
+                            <span
+                              className={`min-w-0 truncate text-stone-900 ${
+                                customer.unread_count > 0 ? 'font-extrabold' : 'font-bold'
+                              }`}
+                            >
+                              {displayName(customer)}
+                            </span>
+                            <span className="flex shrink-0 flex-col items-end gap-1">
+                              <span className="text-xs text-stone-600">{last ? formatTime(last.created_at) : ''}</span>
+                              {customer.unread_count > 0 && (
+                                <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-brand-500 px-1.5 text-[11px] font-bold text-white">
+                                  {customer.unread_count}
+                                </span>
+                              )}
+                            </span>
                           </span>
-                          <span className="mt-0.5 block truncate text-sm text-stone-600">
+                          <span
+                            className={`mt-0.5 block truncate text-sm ${
+                              customer.unread_count > 0 ? 'font-bold text-stone-900' : 'text-stone-600'
+                            }`}
+                          >
                             {last?.body || '—'}
                           </span>
                           <span className="mt-0.5 block truncate text-xs text-stone-600" dir="ltr">

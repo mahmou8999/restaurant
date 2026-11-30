@@ -7,6 +7,7 @@ use App\Models\Customer;
 use App\Models\WhatsappMessage;
 use App\Services\WhatsApp\MetaClient;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
@@ -37,6 +38,25 @@ class ConversationController extends Controller
             fn ($customer) => optional($customer->messages->first())->created_at
         )->values();
 
+        // Unread counts — one grouped query for all listed customers:
+        // inbound messages newer than the last time the user opened that
+        // chat (last_read_at), or ALL inbound messages when the chat was
+        // never opened (last_read_at is null).
+        $unread = [];
+        if ($customers->isNotEmpty()) {
+            $unread = WhatsappMessage::query()
+                ->join('customers', 'customers.id', '=', 'whatsapp_messages.customer_id')
+                ->where('whatsapp_messages.direction', 'in')
+                ->whereIn('whatsapp_messages.customer_id', $customers->pluck('id'))
+                ->whereRaw('(customers.last_read_at IS NULL OR whatsapp_messages.created_at > customers.last_read_at)')
+                ->groupBy('whatsapp_messages.customer_id')
+                ->pluck(DB::raw('COUNT(*)'), 'whatsapp_messages.customer_id')
+                ->all();
+        }
+        foreach ($customers as $customer) {
+            $customer->unread_count = (int) ($unread[$customer->id] ?? 0);
+        }
+
         return response()->json($customers);
     }
 
@@ -59,6 +79,11 @@ class ConversationController extends Controller
 
     public function show(Customer $customer)
     {
+        // Opening a chat marks it read: new messages arriving while the
+        // chat is open are covered too, because the frontend refetches
+        // the open chat on its ping while the tab is visible.
+        $customer->update(['last_read_at' => now()]);
+
         $messages = $customer->messages()->oldest()->paginate(100);
 
         return response()->json([

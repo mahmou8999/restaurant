@@ -16,6 +16,7 @@ class Customer extends Model
     {
         return [
             'blocked' => 'boolean',
+            'last_read_at' => 'datetime',
             'marketing_consent_at' => 'datetime',
             'consent_revoked_at' => 'datetime',
         ];
