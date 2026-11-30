@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { FiArrowRight, FiCamera, FiCheck, FiCornerUpLeft, FiEdit, FiFile, FiMapPin, FiMic, FiMoreHorizontal, FiPaperclip, FiPause, FiPlay, FiShare, FiSlash, FiTrash, FiTrash2, FiX } from 'react-icons/fi'
+import { FiArrowRight, FiCamera, FiCheck, FiCornerUpLeft, FiEdit, FiFile, FiMapPin, FiMic, FiMoreHorizontal, FiPaperclip, FiPause, FiPlay, FiShare, FiSlash, FiTrash, FiTrash2, FiUser, FiX } from 'react-icons/fi'
 import api, { errorMessage, listOf, payloadOf } from '../lib/api'
 import { formatTime } from '../lib/format'
 import { Alert, Button, Card, EmptyState, Input, LoadingState, Modal, Spinner } from '../components/ui'
@@ -73,6 +73,38 @@ const metaPayload = (message) => {
     }
   }
   return raw
+}
+
+// WhatsApp-style avatar: the real profile photo cannot be fetched through
+// the Meta Cloud API (there is no endpoint for customer photos), so show the
+// first letter of the display name on a stable colour picked from the
+// customer id. A phone-only name ("+966...") has no letter, so it falls back
+// to a user icon — like WhatsApp's generic avatar.
+const AVATAR_COLORS = [
+  'bg-[#6b5ce7]',
+  'bg-[#0ea5a4]',
+  'bg-[#d97706]',
+  'bg-[#db2777]',
+  'bg-[#0284c7]',
+  'bg-[#65a30d]',
+  'bg-[#7c3aed]',
+  'bg-[#ea580c]',
+]
+
+function CustomerAvatar({ name, id, size = 'md' }) {
+  const clean = (name || '').replace(/^@/, '').trim()
+  const first = clean.charAt(0)
+  const isLetter = /[A-Za-z\u0600-\u06FF]/.test(first)
+  const color = AVATAR_COLORS[Math.abs(id || 0) % AVATAR_COLORS.length]
+  const sizeClass = size === 'sm' ? 'h-9 w-9 text-sm' : 'h-10 w-10 text-base'
+  return (
+    <span
+      className={`flex shrink-0 items-center justify-center rounded-full font-bold text-white ${color} ${sizeClass}`}
+      aria-hidden="true"
+    >
+      {isLetter ? first.toUpperCase() : <FiUser size={size === 'sm' ? 16 : 18} />}
+    </span>
+  )
 }
 
 // Fetch a stored media file as a blob (same pattern as VoiceNote) and render
@@ -850,19 +882,24 @@ export default function Conversations() {
                   <li key={customer.id}>
                     <button
                       onClick={() => openChat(customer.id)}
-                      className={`w-full px-4 py-3 text-right transition-colors hover:bg-stone-50 ${
+                      className={`w-full px-3 py-3 text-right transition-colors hover:bg-stone-50 ${
                         activeId === customer.id ? 'bg-brand-50/70' : ''
                       }`}
                     >
-                      <span className="flex items-center justify-between gap-2">
-                        <span className="min-w-0 truncate font-bold text-stone-900">{displayName(customer)}</span>
-                        <span className="shrink-0 text-xs text-stone-600">{last ? formatTime(last.created_at) : ''}</span>
-                      </span>
-                      <span className="mt-0.5 block truncate text-sm text-stone-600">
-                        {last?.body || '—'}
-                      </span>
-                      <span className="mt-0.5 block text-xs text-stone-600" dir="ltr">
-                        {displaySub(customer)}
+                      <span className="flex items-center gap-3">
+                        <CustomerAvatar name={displayName(customer)} id={customer.id} />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center justify-between gap-2">
+                            <span className="min-w-0 truncate font-bold text-stone-900">{displayName(customer)}</span>
+                            <span className="shrink-0 text-xs text-stone-600">{last ? formatTime(last.created_at) : ''}</span>
+                          </span>
+                          <span className="mt-0.5 block truncate text-sm text-stone-600">
+                            {last?.body || '—'}
+                          </span>
+                          <span className="mt-0.5 block truncate text-xs text-stone-600" dir="ltr">
+                            {displaySub(customer)}
+                          </span>
+                        </span>
                       </span>
                     </button>
                   </li>
@@ -878,16 +915,19 @@ export default function Conversations() {
             <EmptyState title="اختر محادثة" subtitle="اختر عميلاً من القائمة لعرض الرسائل والرد عليه." />
           ) : (
             <>
-              <div className="flex items-center justify-between gap-3 border-b border-stone-100 px-4 py-3.5 md:px-5">
+              {/* Sticky header — stays pinned at the very top while scrolling,
+                  like a real WhatsApp chat: back arrow + avatar + name. */}
+              <div className="sticky top-0 z-20 flex shrink-0 items-center justify-between gap-2 border-b border-stone-100 bg-white px-3 py-2.5 md:px-5">
                 <div className="flex min-w-0 items-center gap-2">
                   {/* Back to the list — mobile only */}
                   <button
                     onClick={closeChat}
-                    className="shrink-0 rounded-lg p-1.5 text-stone-600 hover:bg-sand hover:text-stone-800 md:hidden"
+                    className="shrink-0 rounded-full p-2 text-stone-700 hover:bg-sand hover:text-stone-900 md:hidden"
                     aria-label="العودة إلى المحادثات"
                   >
-                    <FiArrowRight size={20} />
+                    <FiArrowRight size={22} />
                   </button>
+                  <CustomerAvatar name={displayName(activeCustomer)} id={activeCustomer.id} />
                   <div className="min-w-0">
                     <p className="truncate font-bold text-stone-900">{displayName(activeCustomer)}</p>
                     <p className="truncate text-xs text-stone-600" dir="ltr">
