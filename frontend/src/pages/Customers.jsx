@@ -16,7 +16,7 @@ import {
   Spinner,
 } from '../components/ui'
 
-const emptyForm = { name: '', phone: '', city: '', notes: '' }
+const emptyForm = { name: '', phone: '', bsuid: '', city: '', notes: '' }
 
 export default function Customers() {
   const [customers, setCustomers] = useState([])
@@ -68,6 +68,7 @@ export default function Customers() {
     setForm({
       name: customer.name || '',
       phone: customer.phone || '',
+      bsuid: customer.bsuid || '',
       city: customer.city || '',
       notes: customer.notes || '',
     })
@@ -76,6 +77,12 @@ export default function Customers() {
 
   const save = async (e) => {
     e.preventDefault()
+    // A customer needs at least one identifier: a phone number, a username
+    // (BSUID), or both. Neither alone is enough.
+    if (!form.phone.trim() && !form.bsuid.trim()) {
+      setError('لازم تدخل رقم الجوال أو اليوزر — واحد منهم على الأقل.')
+      return
+    }
     setSaving(true)
     setError('')
     try {
@@ -281,18 +288,18 @@ export default function Customers() {
               onChange={(e) => setForm({ ...form, phone: e.target.value })}
               dir="ltr"
               placeholder="+9665xxxxxxxx"
-              required={!editing || !editing.bsuid}
             />
-            {editing?.bsuid && (
-              <p className="mt-1 text-xs text-stone-500">عميل باليوزر — الجوال اختياري لأنه عنده يوزر.</p>
-            )}
           </div>
-          {editing?.bsuid && (
-            <div>
-              <Label>اليوزر</Label>
-              <Input value={editing.bsuid} dir="ltr" disabled />
-            </div>
-          )}
+          <div>
+            <Label>اليوزر</Label>
+            <Input
+              value={form.bsuid}
+              onChange={(e) => setForm({ ...form, bsuid: e.target.value })}
+              dir="ltr"
+              placeholder="EG.1759876678801339"
+            />
+            <p className="mt-1 text-xs text-stone-500">معرّف اليوزر من واتساب (بيظهر في المحادثة لما العميل يبعت بيوزر نيم). لازم تدخل الجوال أو اليوزر — أو الاتنين.</p>
+          </div>
           <div>
             <Label>المدينة</Label>
             <Input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />

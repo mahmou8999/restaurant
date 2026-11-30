@@ -28,13 +28,18 @@ class CustomerController extends Controller
 
     public function store(Request $request)
     {
+        // A customer needs at least one identifier: a phone number, a
+        // username (BSUID), or both. required_without enforces that.
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'phone' => ['required', 'string', 'max:20', 'unique:customers,phone'],
+            'phone' => ['nullable', 'required_without:bsuid', 'string', 'max:20', 'unique:customers,phone'],
+            'bsuid' => ['nullable', 'required_without:phone', 'string', 'max:255', 'unique:customers,bsuid'],
             'city' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string'],
         ]);
-        $data['phone'] = $this->normalizePhone($data['phone']);
+        if (! empty($data['phone'])) {
+            $data['phone'] = $this->normalizePhone($data['phone']);
+        }
         $data['marketing_consent_at'] = now();
 
         return response()->json(Customer::create($data), 201);
@@ -49,11 +54,13 @@ class CustomerController extends Controller
     {
         // Phone is optional here: a BSUID-only customer (username, no phone
         // number) has no phone to show, and the edit form must be able to
-        // save a name change without forcing a phone number in. A customer
-        // must still end up with at least one identifier (phone or BSUID).
+        // save a name change without forcing a phone number in. The username
+        // (BSUID) is editable too. A customer must still end up with at
+        // least one identifier (phone or BSUID).
         $data = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:255'],
             'phone' => ['sometimes', 'nullable', 'string', 'max:20', 'unique:customers,phone,'.$customer->id],
+            'bsuid' => ['sometimes', 'nullable', 'string', 'max:255', 'unique:customers,bsuid,'.$customer->id],
             'city' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string'],
         ]);
@@ -61,8 +68,9 @@ class CustomerController extends Controller
             $data['phone'] = $this->normalizePhone($data['phone']);
         }
         $phoneAfter = $data['phone'] ?? $customer->phone;
-        if (empty($phoneAfter) && empty($customer->bsuid)) {
-            return response()->json(['message' => 'يجب إدخال رقم الجوال أو وجود يوزر للعميل.'], 422);
+        $bsuidAfter = $data['bsuid'] ?? $customer->bsuid;
+        if (empty($phoneAfter) && empty($bsuidAfter)) {
+            return response()->json(['message' => 'يجب إدخال رقم الجوال أو اليوزر — واحد منهم على الأقل.'], 422);
         }
         $customer->update($data);
 
