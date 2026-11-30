@@ -37,9 +37,18 @@ export default function Customers() {
     setError('')
     try {
       const res = await api.get('/customers', { params: { page, per_page: 25, search: q || undefined } })
-      const data = payloadOf(res)
-      setCustomers(listOf(data))
-      setMeta(data?.meta ?? null)
+      const body = res?.data
+      setCustomers(listOf(body))
+      // Laravel's paginator puts total / current_page / last_page at the top
+      // level of the response (there is no `meta` key), so read them from
+      // the body itself. Without this the count falls back to the page size
+      // (25) and the pager never shows.
+      setMeta(body && typeof body.total === 'number' ? {
+        total: body.total,
+        current_page: body.current_page,
+        last_page: body.last_page,
+        per_page: body.per_page,
+      } : null)
     } catch (err) {
       setError(errorMessage(err))
     } finally {
