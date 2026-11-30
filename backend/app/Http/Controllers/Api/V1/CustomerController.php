@@ -136,7 +136,7 @@ class CustomerController extends Controller
         $headerMap = ['name' => null, 'phone' => null, 'username' => null, 'city' => null];
         $headerWords = [
             'name' => ['الاسم', 'name', 'الاسم الكامل', 'اسم العميل', 'العميل', 'customer'],
-            'phone' => ['الجوال', 'phone', 'رقم الجوال', 'الهاتف', 'التليفون', 'mobile', 'الرقم'],
+            'phone' => ['الجوال', 'phone', 'رقم الجوال', 'الهاتف', 'رقم الهاتف', 'التليفون', 'رقم التليفون', 'رقم الموبايل', 'الموبايل', 'رقم الواتساب', 'mobile', 'الرقم'],
             'username' => ['اليوزر', 'username', 'اسم المستخدم', 'يوزر', 'user'],
             'city' => ['المدينة', 'city', 'المدينه', 'المحافظة'],
         ];
@@ -151,6 +151,33 @@ class CustomerController extends Controller
                 if (in_array($label, $words, true)) {
                     $headerMap[$field] = $col;
                     $hasHeader = true;
+                }
+            }
+        }
+        // Fallback: match a header by substring when it was not listed
+        // exactly (e.g. "رقم تليفون العميل" contains "التليفون"). Only for
+        // fields still unmapped, and never steal a column another field
+        // already claimed. Username is checked before name so a "username"
+        // header is not mistaken for "name" (it contains "name").
+        if ($hasHeader) {
+            foreach (['username', 'phone', 'city', 'name'] as $field) {
+                if ($headerMap[$field] !== null) {
+                    continue;
+                }
+                foreach ($firstRow as $col => $cell) {
+                    if (in_array($col, array_values(array_filter($headerMap, fn ($v) => $v !== null)), true)) {
+                        continue;
+                    }
+                    $label = mb_strtolower(trim((string) $cell));
+                    if ($label === '') {
+                        continue;
+                    }
+                    foreach ($headerWords[$field] as $word) {
+                        if (str_contains($label, $word)) {
+                            $headerMap[$field] = $col;
+                            break 2;
+                        }
+                    }
                 }
             }
         }
