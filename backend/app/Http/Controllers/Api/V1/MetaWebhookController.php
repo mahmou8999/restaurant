@@ -210,6 +210,15 @@ class MetaWebhookController extends Controller
             return;
         }
 
+        // Log delivery failures with Meta's error detail so a "failed"
+        // message can be diagnosed (e.g. BSUID recipient problems).
+        if (($status['status'] ?? '') === 'failed' && isset($status['errors'])) {
+            Log::warning('Meta message delivery failed', [
+                'meta_message_id' => $status['id'] ?? null,
+                'errors' => $status['errors'],
+            ]);
+        }
+
         $map = ['sent' => 'sent', 'delivered' => 'delivered', 'read' => 'read', 'failed' => 'failed'];
         $new = $map[strtolower($status['status'] ?? '')] ?? null;
         if ($new) {
