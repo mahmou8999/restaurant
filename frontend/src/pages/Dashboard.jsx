@@ -52,7 +52,7 @@ export default function Dashboard() {
         <StatCard label="إجمالي العملاء" value={formatNumber(data.customers_total)} sub={`${formatNumber(data.customers_receivable)} يستقبلون الرسائل`} icon={<FiUsers size={20} />} />
         <StatCard label="رسائل مرسلة هذا الشهر" value={formatNumber(data.sent_this_month)} sub="رسائل خدمية عبر واتساب الرسمي" icon={<FiSend size={20} />} accent="bg-sky-50 text-sky-700" />
         <StatCard label="تم تسليمها / قراءتها" value={`${formatNumber(data.delivered_this_month)} / ${formatNumber(data.read_this_month)}`} sub="حالة التسليم والقراءة" icon={<span className="flex items-center"><FiCheck size={14} /><FiCheck size={14} className="-ms-1.5" /></span>} accent="bg-success-50 text-success-700" />
-        <StatCard label="التكلفة هذا الشهر" value={formatMoney(data.cost_this_month_sar)} sub={`من حد ${formatMoney(data.monthly_cap_sar)} شهرياً`} icon={<FiDollarSign size={20} />} accent="bg-amber-50 text-amber-700" />
+        <StatCard label="التكلفة هذا الشهر" value={formatMoney(data.cost_this_month_sar)} sub={`${formatNumber(data.charged_this_month ?? 0)} رسالة مدفوعة — من حد ${formatMoney(data.monthly_cap_sar)} شهرياً`} icon={<FiDollarSign size={20} />} accent="bg-amber-50 text-amber-700" />
       </div>
 
       <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -68,7 +68,7 @@ export default function Dashboard() {
             />
           </div>
           <p className="mt-2 text-sm text-stone-500">
-            سعر الرسالة الخدمية 0.0401 ريال + 15% ضريبة. الإرسال يتوقف تلقائياً عند تجاوز الحد.
+            سعر الرسالة الخدمية 0.0401 ريال + 15% ضريبة. تُحسب فقط رسائل القوالب المدفوعة — الردود العادية داخل نافذة الـ 24 ساعة مجانية ولا تُحسب هنا. الإرسال يتوقف تلقائياً عند تجاوز الحد.
           </p>
         </Card>
 

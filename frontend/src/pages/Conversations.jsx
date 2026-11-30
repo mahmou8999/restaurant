@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { FiArrowRight, FiCheck, FiMic, FiPause, FiPlay, FiSlash, FiTrash2 } from 'react-icons/fi'
+import { FiArrowRight, FiCheck, FiMessageSquare, FiMic, FiPause, FiPlay, FiPlus, FiSlash, FiTrash2 } from 'react-icons/fi'
 import api, { errorMessage, listOf, payloadOf } from '../lib/api'
 import { formatTime } from '../lib/format'
-import { Alert, Button, Card, EmptyState, Input, LoadingState, Spinner } from '../components/ui'
+import { Alert, Button, Card, EmptyState, Input, Label, LoadingState, Modal, Spinner, Textarea } from '../components/ui'
 
 function VoiceNote({ messageId, label }) {
   const [playing, setPlaying] = useState(false)
@@ -66,6 +66,16 @@ export default function Conversations() {
   const [search, setSearch] = useState('')
   const [reply, setReply] = useState('')
   const [sending, setSending] = useState(false)
+  // New-message modal: start a free-form conversation with any customer
+  // (or a new phone number) without a template, like regular WhatsApp.
+  const [newMsgOpen, setNewMsgOpen] = useState(false)
+  const [newMsgQuery, setNewMsgQuery] = useState('')
+  const [newMsgResults, setNewMsgResults] = useState([])
+  const [newMsgSelected, setNewMsgSelected] = useState(null)
+  const [newMsgPhone, setNewMsgPhone] = useState('')
+  const [newMsgBody, setNewMsgBody] = useState('')
+  const [newMsgSending, setNewMsgSending] = useState(false)
+  const [newMsgError, setNewMsgError] = useState('')
   const [isRecording, setIsRecording] = useState(false)
   const [recordingSecs, setRecordingSecs] = useState(0)
   const [recorded, setRecorded] = useState(null) // { blob, url, ext }
@@ -424,6 +434,60 @@ export default function Conversations() {
     return ''
   }
 
+  // Search all customers (not just ones with chats) for the new-message modal.
+  const searchNewMsgCustomers = async (q) => {
+    setNewMsgQuery(q)
+    setNewMsgSelected(null)
+    if (!q.trim()) {
+      setNewMsgResults([])
+      return
+    }
+    try {
+      const res = await api.get('/customers', { params: { search: q, per_page: 8 } })
+      setNewMsgResults(listOf(payloadOf(res)))
+    } catch {
+      setNewMsgResults([])
+    }
+  }
+
+  // Send a free-form message without a template, like regular WhatsApp.
+  // Works when the customer messaged within the last 24h (open window).
+  // If there is no open window Meta rejects it — then send a template
+  // from the Send page instead.
+  const sendNewMessage = async () => {
+    const body = newMsgBody.trim()
+    if (!body) return
+    setNewMsgSending(true)
+    setNewMsgError('')
+    try {
+      let customerId = newMsgSelected?.id
+      if (!customerId) {
+        const phone = newMsgPhone.trim()
+        if (!phone) {
+          setNewMsgError('اختار عميل من القائمة أو اكتب رقم جوال.')
+          setNewMsgSending(false)
+          return
+        }
+        const created = await api.post('/customers', { name: phone, phone })
+        customerId = payloadOf(created)?.id
+        if (!customerId) throw new Error('تعذّر إضافة العميل.')
+      }
+      await api.post(`/conversations/${customerId}/messages`, { type: 'text', body })
+      setNewMsgOpen(false)
+      setNewMsgQuery('')
+      setNewMsgResults([])
+      setNewMsgSelected(null)
+      setNewMsgPhone('')
+      setNewMsgBody('')
+      await loadList()
+      await loadChat(customerId)
+    } catch (err) {
+      setNewMsgError(errorMessage(err))
+    } finally {
+      setNewMsgSending(false)
+    }
+  }
+
   const filtered = customers.filter(
     (c) => !search.trim() || c.name.includes(search) || (c.phone || '').includes(search),
   )
@@ -439,7 +503,16 @@ export default function Conversations() {
       <div className="grid h-[calc(100dvh-60px)] grid-cols-1 gap-4 p-4 md:h-dvh md:p-5 lg:grid-cols-3">
         {/* Customer list — hidden on mobile while a chat is open */}
         <Card className={`flex min-h-0 flex-col overflow-hidden ${activeCustomer ? 'hidden md:block' : ''}`}>
-          <div className="shrink-0 border-b border-stone-100 p-3">
+          <div className="shrink-0 space-y-2 border-b border-stone-100 p-3">
+            <Button
+              className="w-full"
+              onClick={() => {
+                setNewMsgError('')
+                setNewMsgOpen(true)
+              }}
+            >
+              <FiPlus size={16} /> رسالة جديدة
+            </Button>
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -651,6 +724,80 @@ export default function Conversations() {
           )}
         </Card>
       </div>
+
+      {/* New message — start a free-form conversation without a template,
+          like regular WhatsApp. Works when the customer messaged within
+          the last 24h; otherwise send a template from the Send page. */}
+      <Modal open={newMsgOpen} onClose={() => setNewMsgOpen(false)} title="رسالة جديدة">
+        <div className="space-y-4">
+          {newMsgError && (
+            <Alert tone="danger">{newMsgError}</Alert>
+          )}
+          <div>
+            <Label>ابحث عن عميل</Label>
+            <Input
+              value={newMsgQuery}
+              onChange={(e) => searchNewMsgCustomers(e.target.value)}
+              placeholder="اكتب اسم أو رقم..."
+            />
+            {newMsgResults.length > 0 && (
+              <ul className="thin-scroll mt-2 max-h-44 divide-y divide-stone-50 overflow-y-auto rounded-xl border border-stone-100">
+                {newMsgResults.map((c) => (
+                  <li key={c.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewMsgSelected(c)
+                        setNewMsgQuery(displayName(c))
+                        setNewMsgResults([])
+                      }}
+                      className={`w-full px-3 py-2 text-right hover:bg-stone-50 ${newMsgSelected?.id === c.id ? 'bg-brand-50/70' : ''}`}
+                    >
+                      <span className="block font-bold text-stone-900">{displayName(c)}</span>
+                      <span className="block text-xs text-stone-600" dir="ltr">{displaySub(c)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {newMsgSelected && (
+              <p className="mt-2 text-sm text-success-700">
+                <FiCheck className="inline" size={14} /> هتبعت لـ {displayName(newMsgSelected)}
+              </p>
+            )}
+          </div>
+          <div>
+            <Label>أو اكتب رقم جوال جديد</Label>
+            <Input
+              value={newMsgPhone}
+              onChange={(e) => {
+                setNewMsgPhone(e.target.value)
+                setNewMsgSelected(null)
+              }}
+              dir="ltr"
+              placeholder="+9665xxxxxxxx"
+            />
+          </div>
+          <div>
+            <Label>الرسالة</Label>
+            <Textarea
+              value={newMsgBody}
+              onChange={(e) => setNewMsgBody(e.target.value)}
+              rows={3}
+              placeholder="اكتب رسالتك هنا..."
+            />
+          </div>
+          <p className="text-xs text-stone-500">
+            رسالة عادية بدون قالب — زي الواتساب العادي. بتوصل بس لو العميل بعتلك خلال آخر 24 ساعة (نافذة مفتوحة). لو مفيش نافذة مفتوحة، ابعتله قالب من صفحة «إرسال رسالة».
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setNewMsgOpen(false)}>إلغاء</Button>
+            <Button onClick={sendNewMessage} disabled={newMsgSending || !newMsgBody.trim()}>
+              {newMsgSending ? <Spinner className="h-4 w-4" /> : <><FiMessageSquare size={16} /> إرسال</>}
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   )
 }
