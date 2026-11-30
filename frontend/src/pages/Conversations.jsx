@@ -470,7 +470,7 @@ export default function Conversations() {
                         {last?.body || '—'}
                       </span>
                       <span className="mt-0.5 block text-xs text-stone-600" dir="ltr">
-                        {displaySub(customer) || 'مستخدم واتساب'}
+                        {displaySub(customer)}
                       </span>
                     </button>
                   </li>
@@ -499,7 +499,7 @@ export default function Conversations() {
                   <div className="min-w-0">
                     <p className="truncate font-bold text-stone-900">{displayName(activeCustomer)}</p>
                     <p className="truncate text-xs text-stone-600" dir="ltr">
-                      {displaySub(activeCustomer) || 'مستخدم واتساب (بدون رقم ظاهر)'}
+                      {displaySub(activeCustomer)}
                     </p>
                   </div>
                 </div>
