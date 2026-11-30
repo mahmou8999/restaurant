@@ -362,7 +362,7 @@ export default function Conversations() {
   // messages already on the customer's phone are untouched).
   const deleteChat = async () => {
     if (!activeCustomer) return
-    if (!window.confirm(`حذف محادثة ${activeCustomer.name || activeCustomer.phone} نهائيًا من النظام؟`)) return
+    if (!window.confirm(`حذف محادثة ${displayName(activeCustomer)} نهائيًا من النظام؟`)) return
     try {
       await api.delete(`/conversations/${activeCustomer.id}`)
       setCustomers((list) => list.filter((c) => c.id !== activeCustomer.id))
@@ -376,7 +376,7 @@ export default function Conversations() {
   // blocking users who messaged the business in the last 24 hours.
   const toggleBlock = async () => {
     if (!activeCustomer) return
-    if (!activeCustomer.blocked && !window.confirm(`حظر ${activeCustomer.name || activeCustomer.phone} على واتساب؟ لن يستطيع مراسلتك ولن تستطيع مراسلته.`)) return
+    if (!activeCustomer.blocked && !window.confirm(`حظر ${displayName(activeCustomer)} على واتساب؟ لن يستطيع مراسلتك ولن تستطيع مراسلته.`)) return
     const action = activeCustomer.blocked ? 'unblock' : 'block'
     try {
       const res = await api.post(`/conversations/${activeCustomer.id}/${action}`)
@@ -388,6 +388,40 @@ export default function Conversations() {
     } catch (err) {
       setError(errorMessage(err) || 'تعذّر تنفيذ هذا الإجراء.')
     }
+  }
+
+  // Display-name priority for anyone who messages:
+  // 1. the name you registered them with (a name you set yourself),
+  // 2. otherwise their WhatsApp username (@username),
+  // 3. otherwise only their phone number.
+  // Auto-created customers get a placeholder name ("عميل +...", "@username",
+  // "مستخدم واتساب") — that is NOT a registered name, so it falls through.
+  const isAutoName = (c) => {
+    if (!c?.name) return true
+    if (c.name === 'مستخدم واتساب') return true
+    if (c.name.startsWith('عميل ')) return true
+    if (c.username && c.name === `@${c.username}`) return true
+    return false
+  }
+
+  const displayName = (c) => {
+    if (!c) return ''
+    if (!isAutoName(c)) return c.name
+    if (c.username) return `@${c.username}`
+    if (c.phone) return c.phone
+    return 'مستخدم واتساب'
+  }
+
+  // The secondary line: the identifier that is NOT the display name.
+  const displaySub = (c) => {
+    if (!c) return ''
+    if (!isAutoName(c)) {
+      if (c.username) return `@${c.username}`
+      return c.phone || ''
+    }
+    if (c.username && displayName(c) === `@${c.username}`) return c.phone || ''
+    if (c.phone && displayName(c) === c.phone) return c.username ? `@${c.username}` : ''
+    return ''
   }
 
   const filtered = customers.filter(
@@ -429,14 +463,14 @@ export default function Conversations() {
                       }`}
                     >
                       <span className="flex items-center justify-between gap-2">
-                        <span className="min-w-0 truncate font-bold text-stone-900">{customer.name}</span>
+                        <span className="min-w-0 truncate font-bold text-stone-900">{displayName(customer)}</span>
                         <span className="shrink-0 text-xs text-stone-600">{last ? formatTime(last.created_at) : ''}</span>
                       </span>
                       <span className="mt-0.5 block truncate text-sm text-stone-600">
                         {last?.body || '—'}
                       </span>
                       <span className="mt-0.5 block text-xs text-stone-600" dir="ltr">
-                        {customer.phone || (customer.username ? `@${customer.username}` : 'مستخدم واتساب')}
+                        {displaySub(customer) || 'مستخدم واتساب'}
                       </span>
                     </button>
                   </li>
@@ -463,9 +497,9 @@ export default function Conversations() {
                     <FiArrowRight size={20} />
                   </button>
                   <div className="min-w-0">
-                    <p className="truncate font-bold text-stone-900">{activeCustomer.name}</p>
+                    <p className="truncate font-bold text-stone-900">{displayName(activeCustomer)}</p>
                     <p className="truncate text-xs text-stone-600" dir="ltr">
-                      {activeCustomer.phone || (activeCustomer.username ? `@${activeCustomer.username}` : 'مستخدم واتساب (بدون رقم ظاهر)')}
+                      {displaySub(activeCustomer) || 'مستخدم واتساب (بدون رقم ظاهر)'}
                     </p>
                   </div>
                 </div>
