@@ -206,6 +206,7 @@ export default function Customers() {
                 <tr className="border-b border-stone-100 text-right text-xs text-stone-500">
                   <th className="px-5 py-3 font-bold">الاسم</th>
                   <th className="px-5 py-3 font-bold">الجوال</th>
+                  <th className="px-5 py-3 font-bold">اليوزر</th>
                   <th className="px-5 py-3 font-bold">المدينة</th>
                   <th className="px-5 py-3 font-bold">يستقبل الرسائل</th>
                   <th className="px-5 py-3 font-bold">إجراءات</th>
@@ -216,7 +217,10 @@ export default function Customers() {
                   <tr key={customer.id} className="border-b border-stone-50 last:border-0 hover:bg-stone-50/60">
                     <td className="px-5 py-3 font-bold text-stone-900">{customer.name}</td>
                     <td className="px-5 py-3 text-stone-600" dir="ltr">
-                      {customer.phone}
+                      {customer.phone || '—'}
+                    </td>
+                    <td className="px-5 py-3 text-stone-600" dir="ltr">
+                      {customer.bsuid || '—'}
                     </td>
                     <td className="px-5 py-3 text-stone-600">{customer.city || '—'}</td>
                     <td className="px-5 py-3">

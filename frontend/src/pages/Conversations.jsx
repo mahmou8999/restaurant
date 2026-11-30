@@ -437,7 +437,7 @@ export default function Conversations() {
                         {last?.body || '—'}
                       </span>
                       <span className="mt-0.5 block text-xs text-stone-600" dir="ltr">
-                        {customer.phone || 'مستخدم واتساب'}
+                        {customer.phone || (customer.bsuid ? `اليوزر: ${customer.bsuid}` : 'مستخدم واتساب')}
                       </span>
                     </button>
                   </li>
@@ -466,7 +466,7 @@ export default function Conversations() {
                   <div className="min-w-0">
                     <p className="truncate font-bold text-stone-900">{activeCustomer.name}</p>
                     <p className="truncate text-xs text-stone-600" dir="ltr">
-                      {activeCustomer.phone || 'مستخدم واتساب (بدون رقم ظاهر)'}
+                      {activeCustomer.phone || (activeCustomer.bsuid ? `اليوزر: ${activeCustomer.bsuid}` : 'مستخدم واتساب (بدون رقم ظاهر)')}
                     </p>
                   </div>
                 </div>
