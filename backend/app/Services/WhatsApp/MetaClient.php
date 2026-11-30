@@ -59,7 +59,7 @@ class MetaClient
 
         return $this->send([
             'messaging_product' => 'whatsapp',
-            'to' => ltrim($phone, '+'),
+            ...$this->recipientPayload($phone),
             'type' => 'template',
             'template' => $template,
         ]);
@@ -70,7 +70,7 @@ class MetaClient
     {
         return $this->send([
             'messaging_product' => 'whatsapp',
-            'to' => ltrim($phone, '+'),
+            ...$this->recipientPayload($phone),
             'type' => 'text',
             'text' => ['body' => $body, 'preview_url' => false],
         ]);
@@ -83,10 +83,31 @@ class MetaClient
 
         return $this->send([
             'messaging_product' => 'whatsapp',
-            'to' => ltrim($phone, '+'),
+            ...$this->recipientPayload($phone),
             'type' => 'audio',
             'audio' => ['id' => $mediaId],
         ]);
+    }
+
+    /**
+     * Build the recipient part of a send payload.
+     *
+     * A phone number goes in `to`. A BSUID (business-scoped user ID, e.g.
+     * "EG.1759876678801339" — country code + "." + id, sent by Meta for
+     * users who message with a username and hide their number) MUST go in
+     * the `recipient` field and `to` must be omitted: putting a BSUID in
+     * `to` makes Meta strip it to digits (a number belonging to nobody)
+     * and the message fails after acceptance with error 131026.
+     * When both are present Meta prefers the phone number, so a BSUID-only
+     * customer is sent with `recipient` alone.
+     */
+    private function recipientPayload(string $recipient): array
+    {
+        if (str_contains($recipient, '.')) {
+            return ['recipient' => $recipient];
+        }
+
+        return ['to' => ltrim($recipient, '+')];
     }
 
     /** Upload a local file to Meta and return its media id. */
