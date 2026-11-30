@@ -42,6 +42,28 @@ class MetaWebhookController extends Controller
             }
         }
 
+        // Temporary diagnostics: log a summary of every webhook payload so
+        // a message that never lands in the DB can be traced.
+        $entries = data_get($request->all(), 'entry', []);
+        foreach ($entries as $entry) {
+            foreach (data_get($entry, 'changes', []) as $change) {
+                $value = data_get($change, 'value', []);
+                $msgs = data_get($value, 'messages', []);
+                $statuses = data_get($value, 'statuses', []);
+                Log::info('Meta webhook received', [
+                    'field' => data_get($change, 'field'),
+                    'messages_count' => count($msgs),
+                    'messages' => array_map(fn ($m) => [
+                        'id' => $m['id'] ?? null,
+                        'from' => $m['from'] ?? null,
+                        'type' => $m['type'] ?? null,
+                        'text' => data_get($m, 'text.body'),
+                    ], $msgs),
+                    'statuses_count' => count($statuses),
+                ]);
+            }
+        }
+
         foreach (data_get($request->all(), 'entry', []) as $entry) {
             foreach (data_get($entry, 'changes', []) as $change) {
                 $value = data_get($change, 'value', []);
