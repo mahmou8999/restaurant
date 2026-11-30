@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { FiArrowRight, FiCamera, FiCheck, FiCornerUpLeft, FiEdit2, FiFile, FiMapPin, FiMic, FiMoreHorizontal, FiPaperclip, FiPause, FiPlay, FiShare, FiSlash, FiTrash2, FiX } from 'react-icons/fi'
+import { FiArrowRight, FiCamera, FiCheck, FiCornerUpLeft, FiEdit, FiFile, FiMapPin, FiMic, FiMoreHorizontal, FiPaperclip, FiPause, FiPlay, FiShare, FiSlash, FiTrash, FiTrash2, FiX } from 'react-icons/fi'
 import api, { errorMessage, listOf, payloadOf } from '../lib/api'
 import { formatTime } from '../lib/format'
 import { Alert, Button, Card, EmptyState, Input, LoadingState, Modal, Spinner } from '../components/ui'
@@ -238,6 +238,9 @@ export default function Conversations() {
   const [sendingLocation, setSendingLocation] = useState(false)
   // Per-message ⋯ menu, reply banner, edit mode, forward modal.
   const [openMenuId, setOpenMenuId] = useState(null)
+  // Attach popup above the send bar (mic / camera / location / file).
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false)
+  const attachRef = useRef(null)
   const [replyingTo, setReplyingTo] = useState(null)
   const [editingMessage, setEditingMessage] = useState(null)
   const [forwardingMessage, setForwardingMessage] = useState(null)
@@ -254,6 +257,16 @@ export default function Conversations() {
   useEffect(() => {
     searchRef.current = search
   }, [search])
+
+  // Close the attach popup when tapping anywhere outside it.
+  useEffect(() => {
+    if (!attachMenuOpen) return
+    const onPointerDown = (e) => {
+      if (attachRef.current && !attachRef.current.contains(e.target)) setAttachMenuOpen(false)
+    }
+    document.addEventListener('mousedown', onPointerDown)
+    return () => document.removeEventListener('mousedown', onPointerDown)
+  }, [attachMenuOpen])
   const [isRecording, setIsRecording] = useState(false)
   const [recordingSecs, setRecordingSecs] = useState(0)
   const [recorded, setRecorded] = useState(null) // { blob, url, ext }
@@ -361,6 +374,7 @@ export default function Conversations() {
   const sendText = async (e) => {
     e.preventDefault()
     if (!reply.trim() || !activeId) return
+    setAttachMenuOpen(false)
     setSending(true)
     setError('')
     try {
@@ -693,6 +707,7 @@ export default function Conversations() {
     setEditingMessage(null)
     setReply('')
     setOpenMenuId(null)
+    setAttachMenuOpen(false)
   }
 
   // Opening another chat clears any in-progress reply / edit state.
@@ -701,6 +716,7 @@ export default function Conversations() {
     setEditingMessage(null)
     setReply('')
     setOpenMenuId(null)
+    setAttachMenuOpen(false)
     loadChat(id)
   }
 
@@ -922,12 +938,15 @@ export default function Conversations() {
                     const menuOpen = openMenuId === message.id
                     const menuButton = (
                       <button
-                        onClick={() => setOpenMenuId(menuOpen ? null : message.id)}
-                        className="mt-1 shrink-0 rounded-full p-1.5 text-stone-500 transition-colors hover:bg-white/80 hover:text-stone-800"
+                        onClick={() => {
+                          setAttachMenuOpen(false)
+                          setOpenMenuId(menuOpen ? null : message.id)
+                        }}
+                        className="mt-1 shrink-0 rounded-full bg-white/80 p-1 text-stone-500 shadow-sm ring-1 ring-stone-200/80 transition-colors hover:bg-white hover:text-stone-800"
                         title="خيارات الرسالة"
                         aria-label="خيارات الرسالة"
                       >
-                        <FiMoreHorizontal size={17} />
+                        <FiMoreHorizontal size={16} />
                       </button>
                     )
                     return (
@@ -944,35 +963,48 @@ export default function Conversations() {
                           {out && menuButton}
                           {menuOpen && (
                             <div
-                              className={`absolute top-9 z-30 min-w-[170px] rounded-xl bg-white py-1 shadow-pop ring-1 ring-stone-200 ${
-                                out ? 'left-0' : 'right-0'
+                              className={`absolute top-9 z-30 w-[170px] max-w-[calc(100vw-2rem)] rounded-2xl bg-white py-1.5 shadow-pop ring-1 ring-stone-200 ${
+                                out ? 'right-0' : 'left-0'
                               }`}
                             >
                               <button
                                 onClick={() => startReply(message)}
-                                className="flex w-full items-center gap-2 px-3 py-2 text-right text-sm text-stone-700 hover:bg-stone-50"
+                                className="flex w-full items-center gap-2.5 px-3 py-2 text-right text-sm font-medium text-stone-700 transition-colors hover:bg-stone-50"
                               >
-                                <FiCornerUpLeft size={15} /> رد
+                                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-stone-600">
+                                  <FiCornerUpLeft size={15} />
+                                </span>
+                                رد
                               </button>
                               <button
                                 onClick={() => openForward(message)}
-                                className="flex w-full items-center gap-2 px-3 py-2 text-right text-sm text-stone-700 hover:bg-stone-50"
+                                className="flex w-full items-center gap-2.5 px-3 py-2 text-right text-sm font-medium text-stone-700 transition-colors hover:bg-stone-50"
                               >
-                                <FiShare size={15} /> إعادة توجيه
+                                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-stone-600">
+                                  <FiShare size={15} />
+                                </span>
+                                إعادة توجيه
                               </button>
                               {out && message.type === 'text' && (
                                 <button
                                   onClick={() => startEdit(message)}
-                                  className="flex w-full items-center gap-2 px-3 py-2 text-right text-sm text-stone-700 hover:bg-stone-50"
+                                  className="flex w-full items-center gap-2.5 px-3 py-2 text-right text-sm font-medium text-stone-700 transition-colors hover:bg-stone-50"
                                 >
-                                  <FiEdit2 size={15} /> تعديل
+                                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-stone-600">
+                                    <FiEdit size={15} />
+                                  </span>
+                                  تعديل
                                 </button>
                               )}
+                              <div className="mx-3 my-1 border-t border-stone-100" />
                               <button
                                 onClick={() => deleteMessage(message)}
-                                className="flex w-full items-center gap-2 px-3 py-2 text-right text-sm text-red-600 hover:bg-red-50"
+                                className="flex w-full items-center gap-2.5 px-3 py-2 text-right text-sm font-medium text-red-600 transition-colors hover:bg-red-50"
                               >
-                                <FiTrash2 size={15} /> حذف
+                                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-600">
+                                  <FiTrash size={15} />
+                                </span>
+                                حذف
                               </button>
                             </div>
                           )}
@@ -1055,67 +1087,112 @@ export default function Conversations() {
                     </button>
                   </div>
                 )}
-                <form onSubmit={sendText} className="flex gap-2">
-                  {!editingMessage && (
-                    <>
+                <div ref={attachRef} className="relative">
+                  {attachMenuOpen && !editingMessage && (
+                    <div className="absolute inset-x-0 bottom-full z-30 mb-2">
+                      <div className="flex items-stretch gap-1 rounded-2xl bg-white p-1.5 shadow-pop ring-1 ring-stone-200">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAttachMenuOpen(false)
+                            if (isRecording) stopRecording()
+                            else startRecording()
+                          }}
+                          disabled={activeCustomer.blocked}
+                          className="flex flex-1 flex-col items-center gap-1 rounded-xl px-1 py-2 transition-colors hover:bg-stone-50 disabled:opacity-50"
+                        >
+                          <span
+                            className={`flex h-10 w-10 items-center justify-center rounded-xl ${
+                              isRecording ? 'bg-red-100 text-red-700' : 'bg-red-50 text-red-600'
+                            }`}
+                          >
+                            <FiMic size={18} />
+                          </span>
+                          <span className="text-[11px] font-bold text-stone-600">
+                            {isRecording ? 'إيقاف التسجيل' : 'صوتية'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAttachMenuOpen(false)
+                            cameraInputRef.current?.click()
+                          }}
+                          disabled={activeCustomer.blocked || sending}
+                          className="flex flex-1 flex-col items-center gap-1 rounded-xl px-1 py-2 transition-colors hover:bg-stone-50 disabled:opacity-50"
+                        >
+                          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-700">
+                            <FiCamera size={18} />
+                          </span>
+                          <span className="text-[11px] font-bold text-stone-600">كاميرا</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAttachMenuOpen(false)
+                            sendLocation()
+                          }}
+                          disabled={activeCustomer.blocked || sending || sendingLocation}
+                          className="flex flex-1 flex-col items-center gap-1 rounded-xl px-1 py-2 transition-colors hover:bg-stone-50 disabled:opacity-50"
+                        >
+                          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                            <FiMapPin size={18} />
+                          </span>
+                          <span className="text-[11px] font-bold text-stone-600">موقع</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAttachMenuOpen(false)
+                            fileInputRef.current?.click()
+                          }}
+                          disabled={activeCustomer.blocked || sending}
+                          className="flex flex-1 flex-col items-center gap-1 rounded-xl px-1 py-2 transition-colors hover:bg-stone-50 disabled:opacity-50"
+                        >
+                          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+                            <FiPaperclip size={18} />
+                          </span>
+                          <span className="text-[11px] font-bold text-stone-600">ملف</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  <form onSubmit={sendText} className="flex gap-2">
+                    <Input
+                      value={reply}
+                      onChange={(e) => setReply(e.target.value)}
+                      placeholder={
+                        editingMessage
+                          ? 'عدّل الرسالة...'
+                          : activeCustomer.blocked
+                            ? 'هذا العميل محظور — ألغِ الحظر للمراسلة'
+                            : 'اكتب ردك هنا...'
+                      }
+                      disabled={activeCustomer.blocked}
+                      className="min-w-0 flex-1"
+                    />
+                    {!editingMessage && (
                       <Button
                         type="button"
                         variant="secondary"
-                        className={`shrink-0 ${isRecording ? 'bg-red-100 text-red-700 ring-red-300' : ''}`}
-                        onClick={isRecording ? stopRecording : startRecording}
-                        title={isRecording ? 'إيقاف التسجيل' : 'تسجيل رسالة صوتية'}
+                        className={`shrink-0 px-3 ${attachMenuOpen ? 'bg-brand-50 text-brand-700 ring-brand-600/30' : ''}`}
+                        onClick={() => {
+                          setOpenMenuId(null)
+                          setAttachMenuOpen((v) => !v)
+                        }}
+                        title="إرفاق صورة أو فيديو أو ملف أو موقع أو رسالة صوتية"
+                        aria-label="إرفاق"
+                        aria-expanded={attachMenuOpen}
                         disabled={activeCustomer.blocked}
-                      >
-                        <FiMic size={17} />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        className="shrink-0"
-                        onClick={() => fileInputRef.current?.click()}
-                        title="إرفاق صورة أو فيديو أو ملف"
-                        disabled={activeCustomer.blocked || sending}
                       >
                         <FiPaperclip size={17} />
                       </Button>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        className="shrink-0"
-                        onClick={() => cameraInputRef.current?.click()}
-                        title="التقاط صورة بالكاميرا"
-                        disabled={activeCustomer.blocked || sending}
-                      >
-                        <FiCamera size={17} />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        className="shrink-0"
-                        onClick={sendLocation}
-                        title="إرسال موقعي الحالي"
-                        disabled={activeCustomer.blocked || sending || sendingLocation}
-                      >
-                        <FiMapPin size={17} />
-                      </Button>
-                    </>
-                  )}
-                  <Input
-                    value={reply}
-                    onChange={(e) => setReply(e.target.value)}
-                    placeholder={
-                      editingMessage
-                        ? 'عدّل الرسالة...'
-                        : activeCustomer.blocked
-                          ? 'هذا العميل محظور — ألغِ الحظر للمراسلة'
-                          : 'اكتب ردك هنا...'
-                    }
-                    disabled={activeCustomer.blocked}
-                  />
-                  <Button type="submit" disabled={sending || !reply.trim() || activeCustomer.blocked} className="shrink-0">
-                    {editingMessage ? 'حفظ التعديل' : 'إرسال'}
-                  </Button>
-                </form>
+                    )}
+                    <Button type="submit" disabled={sending || !reply.trim() || activeCustomer.blocked} className="shrink-0">
+                      {editingMessage ? 'حفظ التعديل' : 'إرسال'}
+                    </Button>
+                  </form>
+                </div>
                 <input
                   ref={fileInputRef}
                   type="file"
