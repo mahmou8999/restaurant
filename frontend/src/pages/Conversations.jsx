@@ -405,10 +405,11 @@ export default function Conversations() {
   }, [])
 
   // Full-bleed chat: the page itself must never scroll — only the messages
-  // area scrolls. Lock html/body scroll while this page is mounted (the
-  // mobile navbar + this page fill exactly 100dvh). Both html and body are
-  // locked so Layout's drawer toggle (which only touches body) cannot
-  // re-enable page scroll. Restored on unmount.
+  // area scrolls. Lock html/body scroll while this page is mounted as a
+  // safety net (Layout already sizes this page with flex, so no hardcoded
+  // navbar height is needed). Both html and body are locked so Layout's
+  // drawer toggle (which only touches body) cannot re-enable page scroll.
+  // Restored on unmount.
   useEffect(() => {
     const html = document.documentElement
     const prevHtml = html.style.overflow
@@ -904,7 +905,7 @@ export default function Conversations() {
   )
 
   return (
-    <div className="flex h-[calc(100dvh-62px)] flex-col overflow-hidden md:h-dvh">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {error && (
         <div className="shrink-0">
           <Alert>{error}</Alert>

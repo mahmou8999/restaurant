@@ -98,7 +98,7 @@ export default function Layout() {
   }, [drawerOpen])
 
   return (
-    <div className="flex min-h-screen overflow-x-clip">
+    <div className={fullBleed ? 'flex h-dvh overflow-hidden' : 'flex min-h-screen overflow-x-clip'}>
       {/* Desktop sidebar (appears on the right in RTL) — 800px and up only */}
       <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col bg-brand-950 text-white md:flex">
         <SidebarContent user={user} onLogout={handleLogout} onNavigate={undefined} />
@@ -128,10 +128,13 @@ export default function Layout() {
         <SidebarContent user={user} onLogout={handleLogout} onNavigate={() => setDrawerOpen(false)} />
       </aside>
 
-      {/* Main content */}
-      <main className="min-w-0 flex-1">
+      {/* Main content — on the full-bleed Conversations route it is a flex
+          column whose height is the viewport: the navbar takes its natural
+          height and the page fills the rest, so no hardcoded navbar height
+          is needed anywhere. */}
+      <main className={fullBleed ? 'flex min-w-0 flex-1 flex-col' : 'min-w-0 flex-1'}>
         {/* Mobile top bar — below 800px only */}
-        <header className="sticky top-0 z-30 flex items-center gap-3 bg-brand-950 px-4 py-3 text-white shadow-sm md:hidden">
+        <header className="sticky top-0 z-30 flex shrink-0 items-center gap-3 bg-brand-950 px-4 py-3 text-white shadow-sm md:hidden">
           <button
             onClick={() => setDrawerOpen(true)}
             className="rounded-lg p-2 hover:bg-white/10"
@@ -149,7 +152,9 @@ export default function Layout() {
         </header>
 
         {fullBleed ? (
-          <Outlet />
+          <div className="flex min-h-0 flex-1 flex-col">
+            <Outlet />
+          </div>
         ) : (
           <>
             <div className="mx-auto max-w-6xl px-4 py-5 md:px-6 md:py-8">
