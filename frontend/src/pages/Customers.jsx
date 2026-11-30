@@ -227,7 +227,7 @@ export default function Customers() {
                       {customer.phone || '—'}
                     </td>
                     <td className="px-5 py-3 text-stone-600" dir="ltr">
-                      {customer.username ? `@${customer.username}` : (customer.bsuid || '—')}
+                      {customer.username ? `@${customer.username}` : '—'}
                     </td>
                     <td className="px-5 py-3 text-stone-600">{customer.city || '—'}</td>
                     <td className="px-5 py-3">
@@ -296,15 +296,10 @@ export default function Customers() {
               value={form.username}
               onChange={(e) => setForm({ ...form, username: e.target.value })}
               dir="ltr"
-              placeholder="mahmoud_rabie.25"
+              placeholder="@username"
             />
-            <p className="mt-1 text-xs text-stone-500">يوزر واتساب بتاع العميل (بيبدأ بـ @، زي @mahmoud_rabie.25) — السيستم بيجيبه من واتساب نفسه لما العميل يبعت. لازم تدخل الجوال أو اليوزر — أو الاتنين.</p>
+            <p className="mt-1 text-xs text-stone-500">يوزر واتساب بتاع العميل (بيبدأ بـ @) — السيستم بيجيبه من واتساب نفسه لما العميل يبعت. لازم تدخل الجوال أو اليوزر — أو الاتنين.</p>
           </div>
-          {editing?.bsuid && (
-            <p className="text-xs text-stone-500" dir="ltr">
-              المعرّف التقني (BSUID): {editing.bsuid}
-            </p>
-          )}
           <div>
             <Label>المدينة</Label>
             <Input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
