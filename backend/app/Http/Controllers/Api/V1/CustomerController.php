@@ -208,12 +208,12 @@ class CustomerController extends Controller
         $sheet->getStyle('A1:D1')->getFont()->setBold(true);
         $row = 2;
         foreach ($customers as $customer) {
-            $sheet->fromArray([
-                $customer->name,
-                $customer->phone,
-                $customer->username ? '@'.$customer->username : '',
-                $customer->city,
-            ], null, 'A'.$row);
+            // Write as explicit strings so Excel keeps the leading "+" on
+            // phone numbers instead of turning them into plain numbers.
+            $sheet->setCellValueExplicit('A'.$row, $customer->name, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit('B'.$row, $customer->phone ?? '', \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit('C'.$row, $customer->username ? '@'.$customer->username : '', \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit('D'.$row, $customer->city ?? '', \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
             $row++;
         }
         foreach (range('A', 'D') as $col) {
@@ -266,8 +266,14 @@ class CustomerController extends Controller
             $phone = '+'.substr($phone, 2);
         }
         if (! str_starts_with($phone, '+')) {
-            // Default to Saudi Arabia country code for bare local numbers.
-            $phone = '+966'.ltrim($phone, '0');
+            // A number that already starts with a country code (966 Saudi,
+            // 20 Egypt) only needs the "+" — don't prepend the code again.
+            if (preg_match('/^(966|20)\d{9,}$/', $phone)) {
+                $phone = '+'.$phone;
+            } else {
+                // Default to Saudi Arabia country code for bare local numbers.
+                $phone = '+966'.ltrim($phone, '0');
+            }
         }
 
         return $phone;
