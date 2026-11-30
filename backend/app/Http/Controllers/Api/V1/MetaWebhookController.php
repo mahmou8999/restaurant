@@ -56,8 +56,10 @@ class MetaWebhookController extends Controller
                     'messages' => array_map(fn ($m) => [
                         'id' => $m['id'] ?? null,
                         'from' => $m['from'] ?? null,
+                        'from_user_id' => $m['from_user_id'] ?? null,
                         'type' => $m['type'] ?? null,
                         'text' => data_get($m, 'text.body'),
+                        'keys' => array_keys($m),
                     ], $msgs),
                     'statuses_count' => count($statuses),
                 ]);
