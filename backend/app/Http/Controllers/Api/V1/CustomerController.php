@@ -47,14 +47,22 @@ class CustomerController extends Controller
 
     public function update(Request $request, Customer $customer)
     {
+        // Phone is optional here: a BSUID-only customer (username, no phone
+        // number) has no phone to show, and the edit form must be able to
+        // save a name change without forcing a phone number in. A customer
+        // must still end up with at least one identifier (phone or BSUID).
         $data = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:255'],
-            'phone' => ['sometimes', 'required', 'string', 'max:20', 'unique:customers,phone,'.$customer->id],
+            'phone' => ['sometimes', 'nullable', 'string', 'max:20', 'unique:customers,phone,'.$customer->id],
             'city' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string'],
         ]);
         if (isset($data['phone'])) {
             $data['phone'] = $this->normalizePhone($data['phone']);
+        }
+        $phoneAfter = $data['phone'] ?? $customer->phone;
+        if (empty($phoneAfter) && empty($customer->bsuid)) {
+            return response()->json(['message' => 'يجب إدخال رقم الجوال أو وجود يوزر للعميل.'], 422);
         }
         $customer->update($data);
 

@@ -281,9 +281,18 @@ export default function Customers() {
               onChange={(e) => setForm({ ...form, phone: e.target.value })}
               dir="ltr"
               placeholder="+9665xxxxxxxx"
-              required
+              required={!editing || !editing.bsuid}
             />
+            {editing?.bsuid && (
+              <p className="mt-1 text-xs text-stone-500">عميل باليوزر — الجوال اختياري لأنه عنده يوزر.</p>
+            )}
           </div>
+          {editing?.bsuid && (
+            <div>
+              <Label>اليوزر</Label>
+              <Input value={editing.bsuid} dir="ltr" disabled />
+            </div>
+          )}
           <div>
             <Label>المدينة</Label>
             <Input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
