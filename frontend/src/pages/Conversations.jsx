@@ -1,14 +1,24 @@
 import { useEffect, useRef, useState } from 'react'
-import { FiArrowDown, FiArrowRight, FiCamera, FiCheck, FiCornerUpLeft, FiEdit, FiFile, FiMapPin, FiMic, FiMoreHorizontal, FiPaperclip, FiPause, FiPlay, FiShare, FiSlash, FiTrash, FiTrash2, FiUser, FiX } from 'react-icons/fi'
+import { FiArrowDown, FiArrowRight, FiCamera, FiCheck, FiCornerUpLeft, FiEdit, FiFile, FiImage, FiMapPin, FiMic, FiMoreHorizontal, FiPaperclip, FiPause, FiPlay, FiShare, FiSlash, FiTrash, FiTrash2, FiUser, FiX } from 'react-icons/fi'
 import api, { errorMessage, listOf, payloadOf } from '../lib/api'
 import { formatTime } from '../lib/format'
-import { Alert, Button, EmptyState, Input, LoadingState, Modal, Spinner } from '../components/ui'
+import { Alert, Button, EmptyState, Input, LoadingState, Modal, Spinner, Textarea } from '../components/ui'
 
-function VoiceNote({ messageId, label }) {
+function VoiceNote({ messageId, label, localUrl }) {
   const [playing, setPlaying] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(false)
   const audioRef = useRef(null)
+  const ownedUrlRef = useRef(null)
+
+  // Stop playback and release a fetched blob URL on unmount. A localUrl
+  // (optimistic just-sent recording) is owned by the sender, not us.
+  useEffect(() => {
+    return () => {
+      if (audioRef.current) audioRef.current.pause()
+      if (ownedUrlRef.current) window.URL.revokeObjectURL(ownedUrlRef.current)
+    }
+  }, [])
 
   const play = async () => {
     if (playing && audioRef.current) {
@@ -19,8 +29,12 @@ function VoiceNote({ messageId, label }) {
     setLoading(true)
     setError(false)
     try {
-      const res = await api.get(`/media/${messageId}`, { responseType: 'blob' })
-      const url = window.URL.createObjectURL(res.data)
+      let url = localUrl
+      if (!url) {
+        const res = await api.get(`/media/${messageId}`, { responseType: 'blob' })
+        url = window.URL.createObjectURL(res.data)
+        ownedUrlRef.current = url
+      }
       const audio = new Audio(url)
       audioRef.current = audio
       audio.onended = () => setPlaying(false)
@@ -111,11 +125,17 @@ function CustomerAvatar({ name, id, size = 'md' }) {
 // it by type: image/sticker as a clickable image, video with controls,
 // document as a download row.
 function MediaAttachment({ message }) {
-  const [url, setUrl] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [url, setUrl] = useState(message.localUrl || null)
+  const [loading, setLoading] = useState(!message.localUrl)
   const [failed, setFailed] = useState(false)
 
   useEffect(() => {
+    // Optimistic (just-sent) media: preview the local file directly.
+    if (message.localUrl) {
+      setUrl(message.localUrl)
+      setLoading(false)
+      return
+    }
     let alive = true
     let objectUrl = null
     const load = async () => {
@@ -136,7 +156,7 @@ function MediaAttachment({ message }) {
       alive = false
       if (objectUrl) window.URL.revokeObjectURL(objectUrl)
     }
-  }, [message.id])
+  }, [message.id, message.localUrl])
 
   if (loading) {
     return (
@@ -215,7 +235,7 @@ function MessageContent({ message }) {
         </div>
       )}
       {message.type === 'audio' ? (
-        <VoiceNote messageId={message.id} label={message.body} />
+        <VoiceNote messageId={message.id} label={message.body} localUrl={message.localUrl} />
       ) : message.type === 'image' || message.type === 'video' || message.type === 'document' || message.type === 'sticker' ? (
         <>
           <MediaAttachment message={message} />
@@ -283,6 +303,54 @@ export default function Conversations() {
   const [success, setSuccess] = useState('')
   const fileInputRef = useRef(null)
   const cameraInputRef = useRef(null)
+  const galleryInputRef = useRef(null)
+  // The message box (a textarea now, so Enter makes a new line). Focused
+  // again right after sending so the mobile keyboard never closes.
+  const inputRef = useRef(null)
+  const focusInput = () => {
+    inputRef.current?.focus()
+  }
+
+  // Optimistic send: build a message that shows instantly, before the
+  // server answers. The real message (from the POST response) replaces it
+  // by id, so the user never waits ~3s to see their own message.
+  const makeTempMessage = (chatId, fields) => ({
+    id: `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    customer_id: chatId,
+    direction: 'out',
+    status: 'sent',
+    created_at: new Date().toISOString(),
+    meta_payload: null,
+    ...fields,
+  })
+  const confirmTempMessage = (tempId, real) => {
+    if (!real?.id) return
+    setMessages((list) => list.map((m) => (m.id === tempId ? real : m)))
+  }
+  const dropTempMessage = (tempId) => {
+    setMessages((list) => list.filter((m) => m.id !== tempId))
+  }
+  // The quoted-message block stored on an optimistic message.
+  const replyContext = (replyTo) =>
+    replyTo
+      ? {
+          context: {
+            message_id: replyTo.meta_message_id,
+            quoted_body: replyTo.body,
+            quoted_direction: replyTo.direction,
+            quoted_type: replyTo.type,
+          },
+        }
+      : null
+
+  // Auto-grow the message box (up to ~5 lines) as the user types, and
+  // shrink it back when the message is sent/cleared.
+  useEffect(() => {
+    const el = inputRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 132)}px`
+  }, [reply])
   // The ping refetch must keep the current search query, or it would reset
   // the list to all conversations while the user is searching.
   const searchRef = useRef('')
@@ -350,7 +418,28 @@ export default function Conversations() {
       const res = await api.get(`/conversations/${id}`)
       const data = payloadOf(res)
       setActiveCustomer(data.customer)
-      setMessages(data.messages?.data || [])
+      // Keep optimistic temp messages the server hasn't confirmed yet — a
+      // refetch must never make a just-sent message vanish for 3s. A temp
+      // is confirmed when the server already has the same outbound message
+      // (same type + body, created within 15s).
+      setMessages((prev) => {
+        const server = data.messages?.data || []
+        // Only temps for THIS chat (a temp from another chat must never
+        // leak into this chat's list when switching chats).
+        const temps = prev.filter((m) => String(m.id).startsWith('temp-') && m.customer_id === id)
+        if (!temps.length) return server
+        const kept = temps.filter(
+          (t) =>
+            !server.some(
+              (s) =>
+                s.direction === 'out' &&
+                s.type === t.type &&
+                s.body === t.body &&
+                Math.abs(new Date(s.created_at) - new Date(t.created_at)) < 15000,
+            ),
+        )
+        return kept.length ? [...server, ...kept] : server
+      })
       setActiveId(id)
     } catch (err) {
       setError(errorMessage(err))
@@ -455,53 +544,101 @@ export default function Conversations() {
   const sendText = async (e) => {
     e.preventDefault()
     if (!reply.trim() || !activeId) return
+    const chatId = activeId
+    const text = reply.trim()
+    const replyTo = replyingTo
+    const editing = editingMessage
     setAttachMenuOpen(false)
-    setSending(true)
     setError('')
-    try {
-      if (editingMessage) {
-        // Edit mode: PATCH the system's copy of our own text message.
-        await api.patch(`/conversations/${activeId}/messages/${editingMessage.id}`, { body: reply.trim() })
+
+    // Edit mode: local-only edit, no optimistic message needed.
+    if (editing) {
+      setSending(true)
+      try {
+        await api.patch(`/conversations/${chatId}/messages/${editing.id}`, { body: text })
         setReply('')
         setEditingMessage(null)
-      } else {
-        const payload = { type: 'text', body: reply.trim() }
-        if (replyingTo) payload.reply_to = replyingTo.id
-        await api.post(`/conversations/${activeId}/messages`, payload)
-        setReply('')
-        setReplyingTo(null)
+        // Only refresh this chat if the user is still in it — never pull
+        // them back after they left.
+        if (activeIdRef.current === chatId) await loadChat(chatId, false)
+        loadList()
+      } catch (err) {
+        setError(errorMessage(err))
+      } finally {
+        setSending(false)
       }
-      forceScrollRef.current = true
-      await loadChat(activeId, false)
+      focusInput()
+      return
+    }
+
+    // Optimistic: show the message instantly and keep typing — no waiting
+    // for the server round-trip (which took ~3s) and no keyboard close.
+    const temp = makeTempMessage(chatId, {
+      type: 'text',
+      body: text,
+      meta_payload: replyContext(replyTo),
+    })
+    setMessages((list) => [...list, temp])
+    setReply('')
+    setReplyingTo(null)
+    forceScrollRef.current = true
+    focusInput()
+
+    try {
+      const payload = { type: 'text', body: text }
+      if (replyTo) payload.reply_to = replyTo.id
+      const res = await api.post(`/conversations/${chatId}/messages`, payload)
+      confirmTempMessage(temp.id, payloadOf(res))
       loadList()
     } catch (err) {
+      // Sending failed: drop the temp message and put the text back so the
+      // user can retry without retyping.
+      dropTempMessage(temp.id)
+      setReply(text)
       setError(errorMessage(err))
-    } finally {
-      setSending(false)
+      focusInput()
     }
   }
 
   const sendAudio = async () => {
     if (!recorded || !activeId) return
+    const chatId = activeId
+    const { blob, ext, url: previewUrl } = recorded
+    const replyTo = replyingTo
     setSending(true)
     setError('')
+    // Optimistic: show the voice note instantly, playable from the recording.
+    const temp = makeTempMessage(chatId, {
+      type: 'audio',
+      body: 'رسالة صوتية',
+      localUrl: previewUrl,
+      meta_payload: replyContext(replyTo),
+    })
+    setMessages((list) => [...list, temp])
+    setRecorded(null)
+    setReplyingTo(null)
+    forceScrollRef.current = true
+    focusInput()
+
     try {
-      const file = new File([recorded.blob], `voice-note.${recorded.ext}`, { type: recorded.blob.type })
+      const file = new File([blob], `voice-note.${ext}`, { type: blob.type })
       const formData = new FormData()
       formData.append('type', 'audio')
       formData.append('audio', file)
-      await api.post(`/conversations/${activeId}/messages`, formData, {
+      if (replyTo) formData.append('reply_to', replyTo.id)
+      const res = await api.post(`/conversations/${chatId}/messages`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       })
-      if (recorded.url) window.URL.revokeObjectURL(recorded.url)
-      setRecorded(null)
-      forceScrollRef.current = true
-      await loadChat(activeId, false)
+      confirmTempMessage(temp.id, payloadOf(res))
       loadList()
     } catch (err) {
+      dropTempMessage(temp.id)
       setError(errorMessage(err))
+      focusInput()
     } finally {
       setSending(false)
+      // The temp is replaced/dropped by now, so its preview URL is unused.
+      if (previewUrl) window.URL.revokeObjectURL(previewUrl)
     }
   }
 
@@ -579,66 +716,111 @@ export default function Conversations() {
 
   const sendMediaFile = async (file) => {
     if (!file || !activeId) return
+    const chatId = activeId
     const type = file.type?.startsWith('image/')
       ? 'image'
       : file.type?.startsWith('video/')
         ? 'video'
         : 'document'
-    setSending(true)
+    const caption = reply.trim()
+    const replyTo = replyingTo
     setError('')
+    // Optimistic: show the file instantly with a local preview.
+    const localUrl = window.URL.createObjectURL(file)
+    const label = type === 'image' ? 'صورة' : type === 'video' ? 'فيديو' : 'ملف'
+    const temp = makeTempMessage(chatId, {
+      type,
+      body: caption || label,
+      localUrl,
+      meta_payload: replyContext(replyTo),
+    })
+    setMessages((list) => [...list, temp])
+    setReply('')
+    setReplyingTo(null)
+    forceScrollRef.current = true
+    focusInput()
+
     try {
       const formData = new FormData()
       formData.append('type', type)
       formData.append('file', file)
-      if (reply.trim()) formData.append('caption', reply.trim())
-      if (replyingTo) formData.append('reply_to', replyingTo.id)
-      await api.post(`/conversations/${activeId}/messages`, formData, {
+      if (caption) formData.append('caption', caption)
+      if (replyTo) formData.append('reply_to', replyTo.id)
+      const res = await api.post(`/conversations/${chatId}/messages`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       })
-      setReply('')
-      setReplyingTo(null)
-      forceScrollRef.current = true
-      await loadChat(activeId, false)
+      confirmTempMessage(temp.id, payloadOf(res))
       loadList()
     } catch (err) {
+      dropTempMessage(temp.id)
       setError(errorMessage(err))
+      focusInput()
     } finally {
-      setSending(false)
+      // The temp is replaced/dropped by now, so its preview URL is unused.
+      window.URL.revokeObjectURL(localUrl)
     }
   }
 
   const sendLocation = () => {
     if (!activeId || sendingLocation) return
+    const chatId = activeId
     if (!navigator.geolocation) {
-      setError('تعذّر تحديد موقعك. فعّل الموقع في المتصفح وحاول تاني.')
+      setError('المتصفح ده مش بيدعم تحديد الموقع.')
       return
     }
     setSendingLocation(true)
     setError('')
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
+        // If the user left this chat while GPS was fetching, don't send
+        // (and don't drop a message into the wrong chat).
+        if (activeIdRef.current !== chatId) {
+          setSendingLocation(false)
+          return
+        }
+        const replyTo = replyingTo
+        const lat = pos.coords.latitude
+        const lng = pos.coords.longitude
+        // Optimistic: show the location instantly.
+        const temp = makeTempMessage(chatId, {
+          type: 'location',
+          body: 'موقع',
+          meta_payload: {
+            location: { latitude: lat, longitude: lng, name: null, address: null },
+            ...(replyContext(replyTo) || {}),
+          },
+        })
+        setMessages((list) => [...list, temp])
+        setReplyingTo(null)
+        forceScrollRef.current = true
+        focusInput()
         try {
-          const payload = {
-            type: 'location',
-            latitude: pos.coords.latitude,
-            longitude: pos.coords.longitude,
-          }
-          if (replyingTo) payload.reply_to = replyingTo.id
-          await api.post(`/conversations/${activeId}/messages`, payload)
-          setReplyingTo(null)
-          forceScrollRef.current = true
-          await loadChat(activeId, false)
+          const payload = { type: 'location', latitude: lat, longitude: lng }
+          if (replyTo) payload.reply_to = replyTo.id
+          const res = await api.post(`/conversations/${chatId}/messages`, payload)
+          confirmTempMessage(temp.id, payloadOf(res))
           loadList()
         } catch (err) {
+          dropTempMessage(temp.id)
           setError(errorMessage(err))
+          focusInput()
         } finally {
           setSendingLocation(false)
         }
       },
-      () => {
-        setError('تعذّر تحديد موقعك. فعّل الموقع في المتصفح وحاول تاني.')
+      (err) => {
+        // Tell the user exactly why it failed, instead of one generic line.
+        if (err?.code === 1) {
+          setError('إذن الموقع مرفوض — اسمح للتطبيق بالوصول للموقع من إعدادات الموبايل وحاول تاني.')
+        } else if (err?.code === 3) {
+          setError('انتهت مهلة تحديد الموقع — تأكد إن الـ GPS شغال وحاول تاني.')
+        } else {
+          setError('تعذّر تحديد موقعك — تأكد إن الـ GPS شغال وحاول تاني.')
+        }
         setSendingLocation(false)
       },
+      // GPS first (accurate), give up after 15s instead of hanging forever.
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
     )
   }
 
@@ -1275,6 +1457,20 @@ export default function Conversations() {
                           type="button"
                           onClick={() => {
                             setAttachMenuOpen(false)
+                            galleryInputRef.current?.click()
+                          }}
+                          disabled={activeCustomer.blocked || sending}
+                          className="flex flex-1 flex-col items-center gap-1 rounded-xl px-1 py-2 transition-colors hover:bg-stone-50 disabled:opacity-50"
+                        >
+                          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
+                            <FiImage size={18} />
+                          </span>
+                          <span className="text-[11px] font-bold text-stone-600">معرض</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAttachMenuOpen(false)
                             sendLocation()
                           }}
                           disabled={activeCustomer.blocked || sending || sendingLocation}
@@ -1302,8 +1498,9 @@ export default function Conversations() {
                       </div>
                     </div>
                   )}
-                  <form onSubmit={sendText} className="flex gap-2">
-                    <Input
+                  <form onSubmit={sendText} className="flex items-end gap-2">
+                    <Textarea
+                      ref={inputRef}
                       value={reply}
                       onChange={(e) => setReply(e.target.value)}
                       placeholder={
@@ -1314,7 +1511,8 @@ export default function Conversations() {
                             : 'اكتب ردك هنا...'
                       }
                       disabled={activeCustomer.blocked}
-                      className="min-w-0 flex-1"
+                      rows={1}
+                      className="thin-scroll min-w-0 flex-1 resize-none overflow-y-auto"
                     />
                     {!editingMessage && (
                       <Button
@@ -1333,16 +1531,26 @@ export default function Conversations() {
                         <FiPaperclip size={17} />
                       </Button>
                     )}
-                    <Button type="submit" disabled={sending || !reply.trim() || activeCustomer.blocked} className="shrink-0">
+                    <Button
+                      type="submit"
+                      disabled={sending || !reply.trim() || activeCustomer.blocked}
+                      className="shrink-0"
+                      // Don't let the send button steal focus from the input —
+                      // the keyboard must stay open after sending.
+                      onMouseDown={(e) => e.preventDefault()}
+                    >
                       {editingMessage ? 'حفظ التعديل' : 'إرسال'}
                     </Button>
                   </form>
                 </div>
+                {/* File inputs are visually hidden but NOT display:none: a
+                    display:none input's programmatic click does not reliably
+                    open the picker in the Android WebView. */}
                 <input
                   ref={fileInputRef}
                   type="file"
                   accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.txt"
-                  className="hidden"
+                  className="pointer-events-none absolute h-px w-px opacity-0"
                   onChange={(e) => {
                     const f = e.target.files?.[0]
                     if (f) sendMediaFile(f)
@@ -1354,7 +1562,18 @@ export default function Conversations() {
                   type="file"
                   accept="image/*"
                   capture="environment"
-                  className="hidden"
+                  className="pointer-events-none absolute h-px w-px opacity-0"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0]
+                    if (f) sendMediaFile(f)
+                    e.target.value = ''
+                  }}
+                />
+                <input
+                  ref={galleryInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="pointer-events-none absolute h-px w-px opacity-0"
                   onChange={(e) => {
                     const f = e.target.files?.[0]
                     if (f) sendMediaFile(f)
