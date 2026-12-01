@@ -26,6 +26,8 @@ export const TEMPLATE_VARIABLE_LABELS = {
   order_ready_ar: ['اسم العميل', 'رقم الطلب'],
   booking_reminder_ar: ['اسم العميل', 'اليوم', 'الساعة'],
   daily_offer_ar: ['اسم الشركة (مثال: التنمية)', 'السعر (ريال)'],
+  welcome_new_ar: ['اسم العميل'],
+  welcome_back_ar: ['اسم العميل'],
 }
 
 /** Cost preview: utility rate 0.0401 SAR + 15% VAT. */

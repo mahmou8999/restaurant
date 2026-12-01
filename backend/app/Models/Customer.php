@@ -49,6 +49,31 @@ class Customer extends Model
         return 'مستخدم واتساب';
     }
 
+    /**
+     * Name to use inside a template greeting ({{1}}): the name the user
+     * registered, else the WhatsApp @username (without @), else the phone.
+     * Auto-generated placeholder names do NOT count as a registered name.
+     */
+    public function templateName(): string
+    {
+        $name = (string) ($this->name ?? '');
+        $isAuto = $name === ''
+            || $name === 'مستخدم واتساب'
+            || str_starts_with($name, 'عميل ')
+            || ($this->username && $name === '@'.$this->username);
+        if (! $isAuto) {
+            return $name;
+        }
+        if ($this->username) {
+            return $this->username;
+        }
+        if ($this->phone) {
+            return $this->phone;
+        }
+
+        return 'عميلنا';
+    }
+
     /** Customers who may still receive utility sends. */
     public function scopeReceivable($query)
     {

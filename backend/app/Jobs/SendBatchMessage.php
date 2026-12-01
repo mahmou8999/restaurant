@@ -22,6 +22,13 @@ class SendBatchMessage implements ShouldQueue
 
     public int $tries = 3;
 
+    /**
+     * Sentinel value: the Send page sends this for the name variable when
+     * the user picks "each customer's own name". Resolved per recipient
+     * in handle() — never sent to Meta as-is.
+     */
+    public const AUTO_CUSTOMER_NAME = '__AUTO_CUSTOMER_NAME__';
+
     public function __construct(
         public SendBatch $batch,
         public Customer $customer,
@@ -38,9 +45,15 @@ class SendBatchMessage implements ShouldQueue
         }
 
         // Map variables to the template placeholders {{1}}, {{2}}, ... in order.
+        // A variable set to AUTO_CUSTOMER_NAME resolves to each recipient's
+        // own stored name (registered name, else @username, else phone).
         $params = [];
         foreach ($template->variables() as $index) {
-            $params[] = $this->variables[$index] ?? $this->variables['var'.$index] ?? '';
+            $value = $this->variables[$index] ?? $this->variables['var'.$index] ?? '';
+            if ($value === self::AUTO_CUSTOMER_NAME) {
+                $value = $this->customer->templateName();
+            }
+            $params[] = $value;
         }
 
         try {

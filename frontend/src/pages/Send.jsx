@@ -17,6 +17,11 @@ import {
   Spinner,
 } from '../components/ui'
 
+// Must match SendBatchMessage::AUTO_CUSTOMER_NAME on the backend: the value
+// the Send page sends for the name variable when "each customer's own name"
+// is picked. The backend resolves it per recipient at send time.
+const AUTO_CUSTOMER_NAME = '__AUTO_CUSTOMER_NAME__'
+
 export default function Send() {
   const navigate = useNavigate()
   const [templates, setTemplates] = useState([])
@@ -65,6 +70,12 @@ export default function Send() {
   const templateVariables = selectedTemplate?.variables || []
   const variableLabels =
     TEMPLATE_VARIABLE_LABELS[selectedTemplate?.meta_template_name] || templateVariables.map((v) => `المتغير ${v}`)
+
+  // The variable that holds the customer name (label "اسم العميل"), if any.
+  // When it holds AUTO_CUSTOMER_NAME, the backend fills each recipient's
+  // own stored name instead of one typed value for everyone.
+  const nameVariable = templateVariables.find((v, i) => variableLabels[i] === 'اسم العميل')
+  const isAutoName = nameVariable !== undefined && variables[nameVariable] === AUTO_CUSTOMER_NAME
 
   const toggleCustomer = (id) => {
     setSelectAll(false)
@@ -215,10 +226,31 @@ export default function Send() {
                       {variableLabels[i] || `المتغير ${v}`} <span className="text-amber-600" dir="ltr">{`{{${v}}}`}</span>
                     </Label>
                     <Input
-                      value={variables[v] || ''}
+                      value={v === nameVariable && isAutoName ? '' : variables[v] || ''}
                       onChange={(e) => setVariables({ ...variables, [v]: e.target.value })}
-                      placeholder={variableLabels[i] || ''}
+                      placeholder={
+                        v === nameVariable && isAutoName
+                          ? 'سيُملأ اسم كل عميل تلقائياً'
+                          : variableLabels[i] || ''
+                      }
+                      disabled={v === nameVariable && isAutoName}
                     />
+                    {v === nameVariable && (
+                      <label className="mt-2 flex cursor-pointer items-center gap-2 text-sm text-stone-600">
+                        <input
+                          type="checkbox"
+                          checked={isAutoName}
+                          onChange={(e) =>
+                            setVariables({
+                              ...variables,
+                              [v]: e.target.checked ? AUTO_CUSTOMER_NAME : '',
+                            })
+                          }
+                          className="h-4 w-4 accent-brand-600"
+                        />
+                        اسم كل عميل تلقائياً (من الاسم المسجل عنده)
+                      </label>
+                    )}
                   </div>
                 ))}
               </div>
