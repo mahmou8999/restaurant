@@ -41,7 +41,10 @@ class FcmService
 
             foreach ($tokens as $token) {
                 try {
-                    $message = CloudMessage::withTarget('token', $token)
+                    // kreait/firebase-php v8: build with ::new() + withToken().
+                    // (withTarget() was removed in v8 — calling it throws.)
+                    $message = CloudMessage::new()
+                        ->withToken($token)
                         ->withNotification(Notification::create($title, $body))
                         ->withData($data);
                     $messaging->send($message);
