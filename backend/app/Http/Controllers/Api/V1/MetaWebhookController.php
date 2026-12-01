@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\MessageTemplate;
+use App\Models\User;
 use App\Models\WhatsappMessage;
+use App\Services\FcmService;
 use App\Services\WhatsApp\MetaClient;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -265,11 +267,55 @@ class MetaWebhookController extends Controller
             'meta_payload' => $payload,
         ]);
 
+        // Push notification to the owner's phone (FCM) so he hears it
+        // even with the app closed. Must never break the webhook: the
+        // sender swallows all errors, and this block does too — the
+        // webhook still answers Meta with HTTP 200 below.
+        try {
+            $fcm = app(FcmService::class);
+            $title = $this->notificationTitle($customer);
+            $preview = mb_strlen($body) > 200 ? mb_substr($body, 0, 200).'…' : $body;
+            foreach (User::pluck('id') as $userId) {
+                $fcm->sendToUser($userId, $title, $preview, [
+                    'customer_id' => (string) $customer->id,
+                    'type' => 'new_message',
+                ]);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Push notification after inbound message failed', ['error' => $e->getMessage()]);
+        }
+
         // Opt-out: customer asks to stop receiving messages.
         $text = trim((string) $body);
         if ($type === 'text' && in_array(mb_strtolower($text), ['إيقاف', 'ايقاف', 'stop', 'unsubscribe'], true)) {
             $customer->update(['consent_revoked_at' => now(), 'marketing_consent_at' => null]);
         }
+    }
+
+    /**
+     * Notification title: the same display-name priority as the
+     * Conversations page — (1) the name you registered them with,
+     * (2) otherwise their WhatsApp @username, (3) otherwise only their
+     * phone number. Auto-created placeholder names fall through.
+     */
+    private function notificationTitle(Customer $customer): string
+    {
+        $name = (string) ($customer->name ?? '');
+        $isAuto = $name === ''
+            || $name === 'مستخدم واتساب'
+            || str_starts_with($name, 'عميل ')
+            || ($customer->username && $name === '@'.$customer->username);
+        if (! $isAuto) {
+            return $name;
+        }
+        if ($customer->username) {
+            return '@'.$customer->username;
+        }
+        if ($customer->phone) {
+            return $customer->phone;
+        }
+
+        return 'مستخدم واتساب';
     }
 
     private function handleStatus(array $status): void

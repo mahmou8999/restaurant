@@ -333,6 +333,17 @@ export default function Conversations() {
     loadList()
   }, [])
 
+  // Deep link from a tapped push notification: ?customer=<id> opens that
+  // customer's chat. The param is cleared so a later refresh doesn't
+  // reopen the same chat.
+  useEffect(() => {
+    const id = Number(new URLSearchParams(window.location.search).get('customer'))
+    if (!Number.isFinite(id) || id <= 0) return
+    openChat(id)
+    window.history.replaceState(null, '', '/conversations')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   const loadChat = async (id, showSpinner = true) => {
     if (showSpinner) setLoadingChat(true)
     try {

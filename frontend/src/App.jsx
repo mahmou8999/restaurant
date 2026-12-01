@@ -1,5 +1,7 @@
+import { useEffect } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from './context/AuthContext'
+import { initPush } from './push'
 import Layout from './components/Layout'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
@@ -19,6 +21,13 @@ function ProtectedRoute({ children }) {
 
 export default function App() {
   const { token } = useAuth()
+
+  // Once logged in, register this device for push notifications (native
+  // app only — initPush is a no-op on the website).
+  useEffect(() => {
+    if (token) initPush()
+  }, [token])
+
   return (
     <Routes>
       <Route path="/login" element={token ? <Navigate to="/dashboard" replace /> : <Login />} />

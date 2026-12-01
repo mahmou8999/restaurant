@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "999872387202",
+    "project_id": "wassal-bd57a",
+    "storage_bucket": "wassal-bd57a.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:999872387202:android:5ff3d39b0e284851a1fc9b",
+        "android_client_info": {
+          "package_name": "app.wassal.system"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDeScqNfyMIXB5JPHjbesef9BJFNjuqvho"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
