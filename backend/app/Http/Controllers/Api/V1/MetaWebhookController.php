@@ -221,6 +221,23 @@ class MetaWebhookController extends Controller
             $body = $loc['name'] ?? $loc['address'] ?? 'موقع';
         }
 
+        // Contact card received: store the contact's name + phone so the
+        // system can show it as a tappable contact card.
+        $contactPayload = null;
+        if ($type === 'contacts') {
+            $sent = $message['contacts'][0] ?? [];
+            $contactName = data_get($sent, 'name.formatted_name')
+                ?: trim((string) data_get($sent, 'name.first_name', '').' '.(string) data_get($sent, 'name.last_name', ''));
+            if ($contactName === '') {
+                $contactName = 'جهة اتصال';
+            }
+            $contactPayload = [
+                'name' => $contactName,
+                'phone' => data_get($sent, 'phones.0.phone'),
+            ];
+            $body = $contactName;
+        }
+
         // A reply (quote) from the customer: resolve the quoted message so
         // the system can show what they replied to.
         $contextPayload = null;
@@ -249,6 +266,9 @@ class MetaWebhookController extends Controller
         $payload = $message;
         if ($locationPayload) {
             $payload['location'] = $locationPayload;
+        }
+        if ($contactPayload) {
+            $payload['contact'] = $contactPayload;
         }
         if ($contextPayload) {
             $payload['context'] = $contextPayload;

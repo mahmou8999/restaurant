@@ -133,6 +133,23 @@ class MetaClient
     }
 
     /**
+     * Send a contact card (name + phone). The recipient sees a tappable
+     * contact they can save or call. $contact is one Meta contact object:
+     * ['name' => ['formatted_name' => ..., 'first_name' => ...],
+     *  'phones' => [['phone' => ..., 'type' => 'CELL', 'wa_id' => ...]]].
+     * $replyTo is the wamid being quoted.
+     */
+    public function sendContact(string $phone, array $contact, ?string $replyTo = null): array
+    {
+        return $this->send($this->withContext([
+            'messaging_product' => 'whatsapp',
+            ...$this->recipientPayload($phone),
+            'type' => 'contacts',
+            'contacts' => [$contact],
+        ], $replyTo));
+    }
+
+    /**
      * Attach a reply context (quote) to a send payload. $replyTo is the
      * wamid of the message being replied to; Meta shows it as a quoted
      * reply on the recipient's phone.

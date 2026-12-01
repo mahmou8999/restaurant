@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { FiArrowDown, FiArrowRight, FiCamera, FiCheck, FiCornerUpLeft, FiEdit, FiFile, FiImage, FiMapPin, FiMic, FiMoreHorizontal, FiPaperclip, FiPause, FiPlay, FiShare, FiSlash, FiTrash, FiTrash2, FiUser, FiX } from 'react-icons/fi'
+import { FiArrowDown, FiArrowRight, FiCamera, FiCheck, FiCornerUpLeft, FiEdit, FiFile, FiImage, FiMapPin, FiMic, FiMoreHorizontal, FiPaperclip, FiPause, FiPhone, FiPlay, FiShare, FiSlash, FiTrash, FiTrash2, FiUser, FiX } from 'react-icons/fi'
 import api, { errorMessage, listOf, payloadOf } from '../lib/api'
 import { formatTime } from '../lib/format'
 import { Alert, Button, EmptyState, Input, LoadingState, Modal, Spinner, Textarea } from '../components/ui'
@@ -215,6 +215,45 @@ function LocationCard({ location }) {
   )
 }
 
+// A contact card (sent or received): name + phone, tappable to call.
+// The contact comes from meta_payload.contact (name, phone, username).
+function ContactCard({ contact }) {
+  if (!contact) return null
+  const name = contact.name || 'جهة اتصال'
+  const phone = contact.phone || null
+  const username = contact.username || null
+  const initial = name.replace(/^@/, '').trim().charAt(0)
+  return (
+    <div className="flex items-center gap-3 rounded-xl bg-white/70 px-3 py-2.5 ring-1 ring-stone-200">
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-500 text-base font-bold text-white">
+        {initial || <FiUser size={18} />}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-bold text-stone-900">{name}</p>
+        {phone && (
+          <a href={`tel:${phone}`} className="block truncate text-sm text-brand-700 hover:underline" dir="ltr">
+            {phone}
+          </a>
+        )}
+        {username && !phone && (
+          <p className="truncate text-sm text-stone-600" dir="ltr">
+            @{username}
+          </p>
+        )}
+      </div>
+      {phone && (
+        <a
+          href={`tel:${phone}`}
+          className="shrink-0 rounded-full bg-brand-50 p-2.5 text-brand-700 hover:bg-brand-100"
+          aria-label="اتصال"
+        >
+          <FiPhone size={16} />
+        </a>
+      )}
+    </div>
+  )
+}
+
 // Everything inside one chat bubble: forwarded label, quoted reply,
 // media/location/text content, caption, time + read ticks + edited label.
 function MessageContent({ message }) {
@@ -234,7 +273,9 @@ function MessageContent({ message }) {
           <p className="line-clamp-2 whitespace-pre-wrap">{quoted}</p>
         </div>
       )}
-      {message.type === 'audio' ? (
+      {message.type === 'contact' ? (
+        <ContactCard contact={mp.contact} />
+      ) : message.type === 'audio' ? (
         <VoiceNote messageId={message.id} label={message.body} localUrl={message.localUrl} />
       ) : message.type === 'image' || message.type === 'video' || message.type === 'document' || message.type === 'sticker' ? (
         <>
@@ -300,6 +341,13 @@ export default function Conversations() {
   const [forwardCustomers, setForwardCustomers] = useState([])
   const [forwardLoading, setForwardLoading] = useState(false)
   const [forwardSending, setForwardSending] = useState(false)
+  // Send-a-contact picker: pick one of the system's customers to send as a
+  // contact card (name + phone) in this chat.
+  const [contactPickerOpen, setContactPickerOpen] = useState(false)
+  const [contactSearch, setContactSearch] = useState('')
+  const [contactCustomers, setContactCustomers] = useState([])
+  const [contactLoading, setContactLoading] = useState(false)
+  const [contactSending, setContactSending] = useState(false)
   const [success, setSuccess] = useState('')
   const fileInputRef = useRef(null)
   const cameraInputRef = useRef(null)
@@ -712,6 +760,68 @@ export default function Conversations() {
     }
   }
 
+  // --- Send a contact card ---
+
+  const loadContactCustomers = async (q = '') => {
+    setContactLoading(true)
+    try {
+      const res = await api.get('/customers', { params: { search: q || undefined, per_page: 8 } })
+      setContactCustomers(listOf(payloadOf(res)))
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setContactLoading(false)
+    }
+  }
+
+  const openContactPicker = () => {
+    setContactSearch('')
+    setContactPickerOpen(true)
+    loadContactCustomers('')
+  }
+
+  // Send one of the system's customers as a contact card (name + phone).
+  // Optimistic like the other sends: the card shows instantly.
+  const sendContact = async (contactCustomer) => {
+    if (!contactCustomer || !activeId || contactSending) return
+    const chatId = activeId
+    const replyTo = replyingTo
+    const name = displayName(contactCustomer)
+    setContactSending(true)
+    setError('')
+    const temp = makeTempMessage(chatId, {
+      type: 'contact',
+      body: name,
+      meta_payload: {
+        contact: {
+          name,
+          phone: contactCustomer.phone || null,
+          username: contactCustomer.username || null,
+          customer_id: contactCustomer.id,
+        },
+        ...(replyContext(replyTo) || {}),
+      },
+    })
+    setMessages((list) => [...list, temp])
+    setContactPickerOpen(false)
+    setReplyingTo(null)
+    forceScrollRef.current = true
+    focusInput()
+    try {
+      const payload = { type: 'contact', contact_customer_id: contactCustomer.id }
+      if (replyTo) payload.reply_to = replyTo.id
+      const res = await api.post(`/conversations/${chatId}/messages`, payload)
+      confirmTempMessage(temp.id, payloadOf(res))
+      loadList()
+    } catch (err) {
+      dropTempMessage(temp.id)
+      setError(errorMessage(err))
+      focusInput()
+    } finally {
+      setContactSending(false)
+    }
+  }
+
   // --- Send media / location ---
 
   const sendMediaFile = async (file) => {
@@ -1091,6 +1201,16 @@ export default function Conversations() {
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [forwardSearch, forwardingMessage])
+
+  // Contact picker modal: search customers as you type.
+  useEffect(() => {
+    if (!contactPickerOpen) return
+    const timer = setTimeout(() => {
+      loadContactCustomers(contactSearch)
+    }, 300)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contactSearch, contactPickerOpen])
 
   const filtered = customers.filter(
     (c) =>
@@ -1495,6 +1615,20 @@ export default function Conversations() {
                           </span>
                           <span className="text-[11px] font-bold text-stone-600">ملف</span>
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAttachMenuOpen(false)
+                            openContactPicker()
+                          }}
+                          disabled={activeCustomer.blocked || sending}
+                          className="flex flex-1 flex-col items-center gap-1 rounded-xl px-1 py-2 transition-colors hover:bg-stone-50 disabled:opacity-50"
+                        >
+                          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-50 text-violet-600">
+                            <FiUser size={18} />
+                          </span>
+                          <span className="text-[11px] font-bold text-stone-600">جهة اتصال</span>
+                        </button>
                       </div>
                     </div>
                   )}
@@ -1606,6 +1740,37 @@ export default function Conversations() {
                 <button
                   onClick={() => doForward(customer)}
                   disabled={forwardSending}
+                  className="w-full px-3 py-2.5 text-right transition-colors hover:bg-stone-50 disabled:opacity-50"
+                >
+                  <span className="block truncate font-bold text-stone-900">{displayName(customer)}</span>
+                  <span className="mt-0.5 block truncate text-xs text-stone-600" dir="ltr">
+                    {displaySub(customer)}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Modal>
+
+      {/* Pick a customer to send as a contact card in this chat */}
+      <Modal open={contactPickerOpen} onClose={() => setContactPickerOpen(false)} title="إرسال جهة اتصال">
+        <Input
+          value={contactSearch}
+          onChange={(e) => setContactSearch(e.target.value)}
+          placeholder="ابحث عن عميل بالاسم أو الرقم..."
+        />
+        {contactLoading ? (
+          <LoadingState />
+        ) : contactCustomers.length === 0 ? (
+          <EmptyState title="لا يوجد عملاء" subtitle="جرّب كلمة بحث مختلفة." />
+        ) : (
+          <ul className="mt-3 divide-y divide-stone-50">
+            {contactCustomers.map((customer) => (
+              <li key={customer.id}>
+                <button
+                  onClick={() => sendContact(customer)}
+                  disabled={contactSending}
                   className="w-full px-3 py-2.5 text-right transition-colors hover:bg-stone-50 disabled:opacity-50"
                 >
                   <span className="block truncate font-bold text-stone-900">{displayName(customer)}</span>

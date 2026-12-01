@@ -105,7 +105,7 @@ class ConversationController extends Controller
             return response()->json(['message' => 'هذا العميل محظور. ألغِ الحظر أولًا لإرسال رسائل له.'], 422);
         }
         $data = $request->validate([
-            'type' => ['required', 'string', 'in:text,audio,image,video,document,location'],
+            'type' => ['required', 'string', 'in:text,audio,image,video,document,location,contact'],
             'body' => ['required_if:type,text', 'nullable', 'string', 'max:4000'],
             'caption' => ['nullable', 'string', 'max:1000'],
             'audio' => ['required_if:type,audio', 'nullable', 'file', 'mimes:m4a,mp3,ogg,opus,wav,aac,webm,mp4', 'max:16384'],
@@ -114,6 +114,7 @@ class ConversationController extends Controller
             'longitude' => ['required_if:type,location', 'nullable', 'numeric', 'between:-180,180'],
             'name' => ['nullable', 'string', 'max:255'],
             'address' => ['nullable', 'string', 'max:500'],
+            'contact_customer_id' => ['required_if:type,contact', 'nullable', 'integer', 'exists:customers,id'],
             'reply_to' => ['nullable', 'integer', 'exists:whatsapp_messages,id'],
         ]);
 
@@ -228,6 +229,47 @@ class ConversationController extends Controller
                         'longitude' => (float) $data['longitude'],
                         'name' => $data['name'] ?? null,
                         'address' => $data['address'] ?? null,
+                    ],
+                ], $contextPayload ? ['context' => $contextPayload] : []),
+            ]);
+        } elseif ($data['type'] === 'contact') {
+            // Send one of the system's customers as a contact card (name +
+            // phone). The recipient sees a tappable contact they can save
+            // or call. A BSUID-only customer (no phone) is sent name-only.
+            $contactCustomer = Customer::findOrFail($data['contact_customer_id']);
+            $contactName = $contactCustomer->templateName();
+            $nameParts = preg_split('/\s+/', trim($contactName), 2);
+            $contact = [
+                'name' => [
+                    'formatted_name' => $contactName,
+                    'first_name' => $nameParts[0] ?? $contactName,
+                ],
+            ];
+            if (! empty($nameParts[1])) {
+                $contact['name']['last_name'] = $nameParts[1];
+            }
+            $contactPhone = $contactCustomer->phone;
+            if ($contactPhone) {
+                $contact['phones'] = [[
+                    'phone' => $contactPhone,
+                    'type' => 'CELL',
+                    'wa_id' => ltrim($contactPhone, '+'),
+                ]];
+            }
+            $response = $client->sendContact($customer->recipientId(), $contact, $replyToWamid);
+            $message = WhatsappMessage::create([
+                'customer_id' => $customer->id,
+                'direction' => 'out',
+                'type' => 'contact',
+                'body' => $contactName,
+                'meta_message_id' => data_get($response, 'messages.0.id'),
+                'status' => 'sent',
+                'meta_payload' => array_merge($response, [
+                    'contact' => [
+                        'name' => $contactName,
+                        'phone' => $contactPhone,
+                        'username' => $contactCustomer->username,
+                        'customer_id' => $contactCustomer->id,
                     ],
                 ], $contextPayload ? ['context' => $contextPayload] : []),
             ]);
