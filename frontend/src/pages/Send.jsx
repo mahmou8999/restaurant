@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { FiCheck } from 'react-icons/fi'
 import api, { errorMessage, listOf, payloadOf } from '../lib/api'
 import { TEMPLATE_VARIABLE_LABELS, costPreview, formatMoney, formatNumber, highlightVariables } from '../lib/format'
@@ -24,6 +24,7 @@ const AUTO_CUSTOMER_NAME = '__AUTO_CUSTOMER_NAME__'
 
 export default function Send() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const [templates, setTemplates] = useState([])
   const [pendingTemplates, setPendingTemplates] = useState([])
   const [customers, setCustomers] = useState([])
@@ -50,7 +51,14 @@ export default function Send() {
         setPendingTemplates(all.filter((t) => t.status !== 'approved'))
         if (tList[0]) setSelectedTemplate(tList[0])
         const cData = payloadOf(cRes)
-        setCustomers(listOf(cData))
+        const cList = listOf(cData)
+        setCustomers(cList)
+        // Deep link from a chat whose 24h window closed (?customer=<id>):
+        // pre-select that customer so a template goes straight to him.
+        const preselect = Number(searchParams.get('customer'))
+        if (preselect && cList.some((c) => c.id === preselect)) {
+          setSelectedIds(new Set([preselect]))
+        }
       })
       .catch((err) => setError(errorMessage(err)))
       .finally(() => setLoading(false))
