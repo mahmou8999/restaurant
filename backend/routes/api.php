@@ -53,10 +53,19 @@ Route::prefix('v1')->group(function () {
         Route::delete('conversations/{customer}/messages/{message}', [ConversationController::class, 'deleteMessage']);
         Route::patch('conversations/{customer}/messages/{message}', [ConversationController::class, 'editMessage']);
         Route::post('conversations/{customer}/messages/{message}/forward', [ConversationController::class, 'forwardMessage']);
+        Route::post('conversations/{customer}/messages/{message}/reaction', [ConversationController::class, 'reactMessage']);
         Route::delete('conversations/{customer}', [ConversationController::class, 'destroy']);
         Route::post('conversations/{customer}/block', [ConversationController::class, 'block']);
         Route::post('conversations/{customer}/unblock', [ConversationController::class, 'unblock']);
         Route::get('media/{message}', [ConversationController::class, 'media']);
+
+        // My chat — the owner's private notes to himself. Local only:
+        // never sent through WhatsApp, always free, always available.
+        Route::get('self-chat/messages', [SelfChatController::class, 'index']);
+        Route::post('self-chat/messages', [SelfChatController::class, 'store']);
+        Route::delete('self-chat/messages', [SelfChatController::class, 'clear']);
+        Route::delete('self-chat/messages/{message}', [SelfChatController::class, 'destroy']);
+        Route::get('self-chat/media/{message}', [SelfChatController::class, 'media']);
 
         Route::get('settings/whatsapp', [SettingsController::class, 'whatsapp']);
         Route::put('settings/whatsapp', [SettingsController::class, 'updateWhatsapp']);

@@ -27,9 +27,7 @@ function SidebarContent({ user, onLogout, onNavigate }) {
   return (
     <>
       <div className="flex items-center gap-3 px-5 pb-6 pt-6">
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-500 text-white shadow-sm">
-          <FiMessageCircle size={22} />
-        </div>
+        <img src="/logo.jpg" alt="دجاج فريش" className="h-11 w-11 shrink-0 rounded-full object-cover shadow-sm ring-1 ring-white/20" />
         <div className="min-w-0">
           <p className="text-lg font-extrabold leading-tight">وِصال</p>
           <p className="truncate text-xs font-medium text-brand-100/90">نظام واتساب المطعم</p>
@@ -219,9 +217,7 @@ export default function Layout() {
           >
             <FiMenu size={22} />
           </button>
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-white">
-            <FiMessageCircle size={18} />
-          </div>
+          <img src="/logo.jpg" alt="دجاج فريش" className="h-9 w-9 shrink-0 rounded-full object-cover ring-1 ring-white/20" />
           <div className="min-w-0">
             <p className="text-base font-extrabold leading-tight">وِصال</p>
             <p className="truncate text-xs text-brand-100/90">نظام واتساب المطعم</p>

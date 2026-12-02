@@ -1,5 +1,7 @@
 import { useEffect } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { App as CapacitorApp } from '@capacitor/app'
+import { Capacitor } from '@capacitor/core'
 import { useAuth } from './context/AuthContext'
 import { initPush } from './push'
 import Layout from './components/Layout'
@@ -19,6 +21,48 @@ function ProtectedRoute({ children }) {
   return token ? children : <Navigate to="/login" replace />
 }
 
+// Android hardware back button (native app only — the browser back button
+// already works on the website). The open chat is in the URL as
+// ?customer=<id> (see Conversations), so: inside a chat → the
+// conversations list; on the list → the dashboard; on the dashboard →
+// exit the app; any other page → the previous page (or the dashboard
+// when there is no history).
+function useAndroidBackButton() {
+  const location = useLocation()
+  const navigate = useNavigate()
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return undefined
+    let handle
+    let cancelled = false
+    CapacitorApp.addListener('backButton', () => {
+      const { pathname, search } = location
+      const params = new URLSearchParams(search)
+      if (pathname === '/conversations' && params.get('customer')) {
+        navigate('/conversations')
+        return
+      }
+      if (pathname === '/dashboard' || pathname === '/') {
+        CapacitorApp.exitApp()
+        return
+      }
+      const idx = window.history.state?.idx
+      if (typeof idx === 'number' && idx > 0) {
+        navigate(-1)
+      } else {
+        navigate('/dashboard')
+      }
+    }).then((h) => {
+      if (cancelled) h.remove()
+      else handle = h
+    })
+    return () => {
+      cancelled = true
+      handle?.remove()
+    }
+  }, [location, navigate])
+}
+
 export default function App() {
   const { token } = useAuth()
 
@@ -27,6 +71,8 @@ export default function App() {
   useEffect(() => {
     if (token) initPush()
   }, [token])
+
+  useAndroidBackButton()
 
   return (
     <Routes>

@@ -484,4 +484,41 @@ class ConversationController extends Controller
 
         return Storage::disk('local')->response($message->media_path);
     }
+
+    /**
+     * React to a message with an emoji (or remove the reaction with an
+     * empty emoji). A reaction is NOT a new message row: it is stored on
+     * the target message's meta_payload so the chat can show it under
+     * the bubble. If the target has no wamid (a local-only message),
+     * the reaction is stored locally only.
+     */
+    public function reactMessage(Request $request, Customer $customer, WhatsappMessage $message, MetaClient $client)
+    {
+        if ($message->customer_id !== $customer->id) {
+            abort(404);
+        }
+        $data = $request->validate([
+            'emoji' => ['nullable', 'string', 'max:20'],
+        ]);
+        $emoji = (string) ($data['emoji'] ?? '');
+        if ($emoji !== '' && $message->meta_message_id) {
+            try {
+                $client->sendReaction($customer->recipientId(), $message->meta_message_id, $emoji);
+            } catch (\Throwable $e) {
+                // If Meta rejects it (e.g. the message is too old to react
+                // to), keep the local reaction anyway so the UI stays
+                // consistent with what the user tapped.
+                Log::warning('Send reaction failed', ['error' => $e->getMessage()]);
+            }
+        }
+        $payload = $message->meta_payload ?? [];
+        if ($emoji === '') {
+            unset($payload['reaction']);
+        } else {
+            $payload['reaction'] = ['emoji' => $emoji, 'by' => 'me'];
+        }
+        $message->update(['meta_payload' => $payload]);
+
+        return response()->json($message->fresh());
+    }
 }

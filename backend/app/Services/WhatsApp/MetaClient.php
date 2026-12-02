@@ -150,6 +150,20 @@ class MetaClient
     }
 
     /**
+     * Send a reaction (emoji) to a message, or remove it with an empty
+     * emoji. $messageId is the wamid of the message being reacted to.
+     */
+    public function sendReaction(string $phone, string $messageId, string $emoji): array
+    {
+        return $this->send([
+            'messaging_product' => 'whatsapp',
+            ...$this->recipientPayload($phone),
+            'type' => 'reaction',
+            'reaction' => ['message_id' => $messageId, 'emoji' => $emoji],
+        ]);
+    }
+
+    /**
      * Attach a reply context (quote) to a send payload. $replyTo is the
      * wamid of the message being replied to; Meta shows it as a quoted
      * reply on the recipient's phone.

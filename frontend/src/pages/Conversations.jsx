@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { FiArrowDown, FiArrowRight, FiCamera, FiCheck, FiCornerUpLeft, FiEdit, FiFile, FiImage, FiMapPin, FiMic, FiMoreHorizontal, FiPaperclip, FiPause, FiPhone, FiPlay, FiShare, FiSlash, FiTrash, FiTrash2, FiUser, FiX } from 'react-icons/fi'
 import api, { errorMessage, listOf, payloadOf } from '../lib/api'
 import { formatTime } from '../lib/format'
 import { Alert, Button, EmptyState, Input, LoadingState, Modal, Spinner, Textarea } from '../components/ui'
 
-function VoiceNote({ messageId, label, localUrl }) {
+function VoiceNote({ messageId, label, localUrl, selfChat }) {
   const [playing, setPlaying] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(false)
@@ -31,7 +32,7 @@ function VoiceNote({ messageId, label, localUrl }) {
     try {
       let url = localUrl
       if (!url) {
-        const res = await api.get(`/media/${messageId}`, { responseType: 'blob' })
+        const res = await api.get(selfChat ? `/self-chat/media/${messageId}` : `/media/${messageId}`, { responseType: 'blob' })
         url = window.URL.createObjectURL(res.data)
         ownedUrlRef.current = url
       }
@@ -74,6 +75,9 @@ function VoiceNote({ messageId, label, localUrl }) {
 // label is not.
 const GENERIC_LABELS = new Set(['صورة', 'فيديو', 'ملف', 'رسالة وسائط', 'رسالة صوتية'])
 
+// Reaction emojis offered in the per-message menu (same set WhatsApp shows).
+const REACT_EMOJIS = ['❤️', '👍', '😂', '😮', '😢', '🙏']
+
 // meta_payload is an object (or null); parse defensively if it ever arrives
 // as a JSON string.
 const metaPayload = (message) => {
@@ -89,13 +93,18 @@ const metaPayload = (message) => {
   return raw
 }
 
+// Media files live under /media for WhatsApp messages and under
+// /self-chat/media for my-chat messages (different tables/ids).
+const mediaUrlFor = (message) =>
+  metaPayload(message).self_chat ? `/self-chat/media/${message.id}` : `/media/${message.id}`
+
 // WhatsApp-style avatar: the real profile photo cannot be fetched through
 // the Meta Cloud API (there is no endpoint for customer photos), so show the
 // first letter of the display name on a stable colour picked from the
 // customer id. A phone-only name ("+966...") has no letter, so it falls back
 // to a user icon — like WhatsApp's generic avatar.
 const AVATAR_COLORS = [
-  'bg-[#6b5ce7]',
+  'bg-[#0c2a46]',
   'bg-[#0ea5a4]',
   'bg-[#d97706]',
   'bg-[#db2777]',
@@ -142,7 +151,7 @@ function MediaAttachment({ message }) {
       setLoading(true)
       setFailed(false)
       try {
-        const res = await api.get(`/media/${message.id}`, { responseType: 'blob' })
+        const res = await api.get(mediaUrlFor(message), { responseType: 'blob' })
         objectUrl = window.URL.createObjectURL(res.data)
         if (alive) setUrl(objectUrl)
       } catch {
@@ -276,7 +285,7 @@ function MessageContent({ message }) {
       {message.type === 'contact' ? (
         <ContactCard contact={mp.contact} />
       ) : message.type === 'audio' ? (
-        <VoiceNote messageId={message.id} label={message.body} localUrl={message.localUrl} />
+        <VoiceNote messageId={message.id} label={message.body} localUrl={message.localUrl} selfChat={!!mp.self_chat} />
       ) : message.type === 'image' || message.type === 'video' || message.type === 'document' || message.type === 'sticker' ? (
         <>
           <MediaAttachment message={message} />
@@ -320,6 +329,36 @@ function MessageContent({ message }) {
 export default function Conversations() {
   const [customers, setCustomers] = useState([])
   const [activeId, setActiveId] = useState(null)
+  // My chat (محادثتي) — the owner's private notes to himself. It is a
+  // virtual chat (id 'self'): its messages live only in this system and
+  // are never sent through WhatsApp, so they are always free and always
+  // sendable. The header, send bar and menus branch on isSelfChat.
+  const SELF_CHAT_ID = 'self'
+  const SELF_CHAT_CUSTOMER = { id: 'self', name: 'محادثتي', phone: null, username: null, blocked: false }
+  const isSelfChat = activeId === SELF_CHAT_ID
+  const messagesUrl = (chatId) =>
+    chatId === SELF_CHAT_ID ? '/self-chat/messages' : `/conversations/${chatId}/messages`
+  // Last my-chat message, for the pinned list entry's preview.
+  const [selfLast, setSelfLast] = useState(null)
+  const refreshSelfLast = async () => {
+    try {
+      const res = await api.get('/self-chat/messages')
+      const list = payloadOf(res).messages?.data || []
+      setSelfLast(list.length ? list[list.length - 1] : null)
+    } catch {
+      // Keep the last preview on failure.
+    }
+  }
+  useEffect(() => {
+    refreshSelfLast()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  // The URL is the source of truth for the open chat: ?customer=<id>.
+  // Opening a chat pushes the param (so the hardware/browser back button
+  // returns to the list); closing it removes the param. A tapped push
+  // notification deep-links here via ?customer=<id>.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const openingIdRef = useRef(null)
   const [activeCustomer, setActiveCustomer] = useState(null)
   const [messages, setMessages] = useState([])
   const [loadingList, setLoadingList] = useState(true)
@@ -449,18 +488,60 @@ export default function Conversations() {
     loadList()
   }, [])
 
-  // Deep link from a tapped push notification: ?customer=<id> opens that
-  // customer's chat. The param is cleared so a later refresh doesn't
-  // reopen the same chat.
+  // Sync the open chat with the URL: a ?customer=<id> param opens that
+  // chat (push-notification deep link, or browser forward), and losing
+  // the param (hardware/browser back, or the header back arrow) closes
+  // it. openingIdRef stops openChat's own setSearchParams from
+  // re-triggering a second load of the same chat. ?customer=self opens
+  // my chat (محادثتي).
   useEffect(() => {
-    const id = Number(new URLSearchParams(window.location.search).get('customer'))
-    if (!Number.isFinite(id) || id <= 0) return
-    openChat(id)
-    window.history.replaceState(null, '', '/conversations')
+    const param = searchParams.get('customer')
+    if (param === 'self') {
+      if (activeId !== 'self') openChat('self')
+      return
+    }
+    const id = Number(param)
+    if (Number.isFinite(id) && id > 0) {
+      if (id !== activeId && id !== openingIdRef.current) openChat(id)
+    } else if (activeId !== null) {
+      closeChat()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [searchParams])
 
   const loadChat = async (id, showSpinner = true) => {
+    // My chat: messages come from the local-only endpoint (never WhatsApp).
+    if (id === 'self') {
+      if (showSpinner) setLoadingChat(true)
+      try {
+        const res = await api.get('/self-chat/messages')
+        const data = payloadOf(res)
+        setActiveCustomer(SELF_CHAT_CUSTOMER)
+        setMessages((prev) => {
+          const server = data.messages?.data || []
+          const temps = prev.filter((m) => String(m.id).startsWith('temp-') && m.customer_id === 'self')
+          if (!temps.length) return server
+          const kept = temps.filter(
+            (t) =>
+              !server.some(
+                (s) =>
+                  s.direction === 'out' &&
+                  s.type === t.type &&
+                  s.body === t.body &&
+                  Math.abs(new Date(s.created_at) - new Date(t.created_at)) < 15000,
+              ),
+          )
+          return kept.length ? [...server, ...kept] : server
+        })
+        setActiveId('self')
+        refreshSelfLast()
+      } catch (err) {
+        setError(errorMessage(err))
+      } finally {
+        if (showSpinner) setLoadingChat(false)
+      }
+      return
+    }
     if (showSpinner) setLoadingChat(true)
     try {
       const res = await api.get(`/conversations/${id}`)
@@ -522,7 +603,8 @@ export default function Conversations() {
         if (data.latest_id !== prev.latest_id || data.latest_updated !== prev.latest_updated) {
           lastPingRef.current = { latest_id: data.latest_id, latest_updated: data.latest_updated }
           loadList(searchRef.current)
-          if (activeIdRef.current) loadChat(activeIdRef.current, false)
+          // My chat has no inbound messages, so it never needs a refetch.
+          if (activeIdRef.current && activeIdRef.current !== 'self') loadChat(activeIdRef.current, false)
         }
       } catch {
         // Transient ping failure — ignore, the next tick retries.
@@ -635,9 +717,10 @@ export default function Conversations() {
     try {
       const payload = { type: 'text', body: text }
       if (replyTo) payload.reply_to = replyTo.id
-      const res = await api.post(`/conversations/${chatId}/messages`, payload)
+      const res = await api.post(messagesUrl(chatId), payload)
       confirmTempMessage(temp.id, payloadOf(res))
-      loadList()
+      if (chatId === 'self') refreshSelfLast()
+      else loadList()
     } catch (err) {
       // Sending failed: drop the temp message and put the text back so the
       // user can retry without retyping.
@@ -648,10 +731,13 @@ export default function Conversations() {
     }
   }
 
-  const sendAudio = async () => {
-    if (!recorded || !activeId) return
-    const chatId = activeId
-    const { blob, ext, url: previewUrl } = recorded
+  const sendAudio = async (override) => {
+    // override = { blob, ext, url }: used when the recording is sent the
+    // moment it stops (one-tap send), before `recorded` state exists.
+    const rec = override || recorded
+    const chatId = activeIdRef.current
+    if (!rec || !chatId) return
+    const { blob, ext, url: previewUrl } = rec
     const replyTo = replyingTo
     setSending(true)
     setError('')
@@ -674,11 +760,12 @@ export default function Conversations() {
       formData.append('type', 'audio')
       formData.append('audio', file)
       if (replyTo) formData.append('reply_to', replyTo.id)
-      const res = await api.post(`/conversations/${chatId}/messages`, formData, {
+      const res = await api.post(messagesUrl(chatId), formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       })
       confirmTempMessage(temp.id, payloadOf(res))
-      loadList()
+      if (chatId === 'self') refreshSelfLast()
+      else loadList()
     } catch (err) {
       dropTempMessage(temp.id)
       setError(errorMessage(err))
@@ -688,6 +775,32 @@ export default function Conversations() {
       // The temp is replaced/dropped by now, so its preview URL is unused.
       if (previewUrl) window.URL.revokeObjectURL(previewUrl)
     }
+  }
+
+  // One-tap send for a recording, from the main send button: while
+  // recording it stops the recorder and sends the moment it stops (no
+  // preview step); a stopped recording is sent as-is.
+  const sendOnStopRef = useRef(false)
+  const sendRecordingNow = () => {
+    if (recorded && !isRecording) {
+      sendAudio()
+      return
+    }
+    if (isRecording) {
+      sendOnStopRef.current = true
+      stopRecording()
+    }
+  }
+
+  // The form's send button: a recording in progress (or a stopped one)
+  // is sent from this same button; otherwise the text is sent.
+  const handleSend = (e) => {
+    e.preventDefault()
+    if (isRecording || recorded) {
+      sendRecordingNow()
+      return
+    }
+    sendText(e)
   }
 
   // --- Message actions: reply / edit / delete / forward ---
@@ -714,6 +827,17 @@ export default function Conversations() {
   // so the message stays on the customer's phone.
   const deleteMessage = async (message) => {
     setOpenMenuId(null)
+    if (isSelfChat) {
+      if (!window.confirm('حذف هذه الرسالة من محادثتي؟')) return
+      try {
+        await api.delete(`/self-chat/messages/${message.id}`)
+        setMessages((list) => list.filter((m) => m.id !== message.id))
+        refreshSelfLast()
+      } catch (err) {
+        setError(errorMessage(err))
+      }
+      return
+    }
     if (!window.confirm('حذف هذه الرسالة من النظام؟ (ستبقى على هاتف العميل)')) return
     try {
       await api.delete(`/conversations/${activeId}/messages/${message.id}`)
@@ -757,6 +881,35 @@ export default function Conversations() {
       setForwardingMessage(null)
     } finally {
       setForwardSending(false)
+    }
+  }
+
+  // React to a message (tap the same emoji again to remove it). Optimistic:
+  // the chip shows at once; the server confirms it (or the chip reverts).
+  // A temp (not yet confirmed) message has no server id, so its reaction
+  // is local-only until the message is confirmed.
+  const sendReaction = async (message, emoji) => {
+    if (!activeId) return
+    const current = metaPayload(message).reaction
+    const next = current?.by === 'me' && current?.emoji === emoji ? '' : emoji
+    setOpenMenuId(null)
+    const applyReaction = (list, reaction) =>
+      list.map((m) => {
+        if (m.id !== message.id) return m
+        const mp = { ...(metaPayload(m) || {}) }
+        if (reaction) mp.reaction = reaction
+        else delete mp.reaction
+        return { ...m, meta_payload: mp }
+      })
+    setMessages((list) => applyReaction(list, next === '' ? null : { emoji: next, by: 'me' }))
+    if (String(message.id).startsWith('temp-')) return
+    try {
+      const res = await api.post(`/conversations/${activeId}/messages/${message.id}/reaction`, { emoji: next })
+      const updated = payloadOf(res)
+      setMessages((list) => list.map((m) => (m.id === message.id ? updated : m)))
+    } catch (err) {
+      setMessages((list) => applyReaction(list, current || null))
+      setError(errorMessage(err))
     }
   }
 
@@ -856,11 +1009,12 @@ export default function Conversations() {
       formData.append('file', file)
       if (caption) formData.append('caption', caption)
       if (replyTo) formData.append('reply_to', replyTo.id)
-      const res = await api.post(`/conversations/${chatId}/messages`, formData, {
+      const res = await api.post(messagesUrl(chatId), formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       })
       confirmTempMessage(temp.id, payloadOf(res))
-      loadList()
+      if (chatId === 'self') refreshSelfLast()
+      else loadList()
     } catch (err) {
       dropTempMessage(temp.id)
       setError(errorMessage(err))
@@ -1028,10 +1182,18 @@ export default function Conversations() {
         const type = rec.mimeType || 'audio/webm'
         const blob = new Blob(recordChunksRef.current, { type })
         const url = window.URL.createObjectURL(blob)
-        setRecorded({ blob, url, ext: extForMime(type) })
+        const ext = extForMime(type)
+        setRecorded({ blob, url, ext })
         setIsRecording(false)
         setRecordingSecs(0)
         stopRecordTracks()
+        // One-tap send: the user pressed the main send button while
+        // recording, so send this recording right now instead of
+        // showing a preview first.
+        if (sendOnStopRef.current) {
+          sendOnStopRef.current = false
+          sendAudio({ blob, url, ext })
+        }
       }
       rec.start()
       setIsRecording(true)
@@ -1100,6 +1262,8 @@ export default function Conversations() {
     setReply('')
     setOpenMenuId(null)
     setAttachMenuOpen(false)
+    openingIdRef.current = null
+    setSearchParams({}, { replace: true })
   }
 
   // Opening another chat clears any in-progress reply / edit state.
@@ -1112,6 +1276,8 @@ export default function Conversations() {
     // Clear the unread badge at once — the server marks the chat read
     // when the chat loads, and the ping refetch confirms it.
     setCustomers((list) => list.map((c) => (c.id === id ? { ...c, unread_count: 0 } : c)))
+    openingIdRef.current = id
+    setSearchParams({ customer: String(id) })
     loadChat(id)
   }
 
@@ -1119,6 +1285,19 @@ export default function Conversations() {
   // messages already on the customer's phone are untouched).
   const deleteChat = async () => {
     if (!activeCustomer) return
+    // My chat: clearing it deletes all local notes (nothing ever went to
+    // WhatsApp, so there is nothing to keep on a phone).
+    if (isSelfChat) {
+      if (!window.confirm('مسح محادثتي نهائيًا؟ سيتم حذف كل الرسائل.')) return
+      try {
+        await api.delete('/self-chat/messages')
+        setMessages([])
+        setSelfLast(null)
+      } catch (err) {
+        setError(errorMessage(err))
+      }
+      return
+    }
     if (!window.confirm(`حذف محادثة ${displayName(activeCustomer)} نهائيًا من النظام؟`)) return
     try {
       await api.delete(`/conversations/${activeCustomer.id}`)
@@ -1243,6 +1422,31 @@ export default function Conversations() {
               placeholder="ابحث عن عميل بالاسم أو الرقم..."
             />
           </div>
+          {/* My chat — pinned at the top. Private notes to yourself: local
+              only, never sent through WhatsApp, always free. */}
+          <button
+            onClick={() => openChat('self')}
+            className={`w-full shrink-0 border-b border-stone-100 px-3 py-3 text-right transition-colors hover:bg-stone-50 ${
+              activeId === 'self' ? 'bg-brand-50/70' : ''
+            }`}
+          >
+            <span className="flex items-center gap-3">
+              <img
+                src="/logo.jpg"
+                alt="محادثتي"
+                className="h-10 w-10 shrink-0 rounded-full object-cover ring-1 ring-stone-200"
+              />
+              <span className="min-w-0 flex-1">
+                <span className="flex items-start justify-between gap-2">
+                  <span className="min-w-0 truncate font-bold text-stone-900">محادثتي</span>
+                  <span className="text-xs text-stone-600">{selfLast ? formatTime(selfLast.created_at) : ''}</span>
+                </span>
+                <span className="mt-0.5 block truncate text-sm text-stone-600">
+                  {selfLast?.body || 'رسائل لنفسك — خاصة ومجانية'}
+                </span>
+              </span>
+            </span>
+          </button>
           {loadingList ? (
             <LoadingState />
           ) : filtered.length === 0 ? (
@@ -1317,11 +1521,19 @@ export default function Conversations() {
                   >
                     <FiArrowRight size={22} />
                   </button>
-                  <CustomerAvatar name={displayName(activeCustomer)} id={activeCustomer.id} />
+                  {isSelfChat ? (
+                    <img
+                      src="/logo.jpg"
+                      alt="محادثتي"
+                      className="h-10 w-10 shrink-0 rounded-full object-cover ring-1 ring-stone-200"
+                    />
+                  ) : (
+                    <CustomerAvatar name={displayName(activeCustomer)} id={activeCustomer.id} />
+                  )}
                   <div className="min-w-0">
                     <p className="truncate font-bold text-stone-900">{displayName(activeCustomer)}</p>
                     <p className="truncate text-xs text-stone-600" dir="ltr">
-                      {displaySub(activeCustomer)}
+                      {isSelfChat ? 'خاصة بك — لا تُرسل عبر واتساب' : displaySub(activeCustomer)}
                     </p>
                   </div>
                 </div>
@@ -1331,8 +1543,9 @@ export default function Conversations() {
                       محظور
                     </span>
                   )}
-                  <button
-                    onClick={toggleBlock}
+                  {!isSelfChat && (
+                    <button
+                      onClick={toggleBlock}
                     className={`rounded-lg p-2 transition-colors ${
                       activeCustomer.blocked
                         ? 'bg-red-50 text-red-700 hover:bg-red-100'
@@ -1343,16 +1556,17 @@ export default function Conversations() {
                   >
                     <FiSlash size={18} />
                   </button>
+                  )}
                   <button
                     onClick={deleteChat}
                     className="rounded-lg p-2 text-stone-500 transition-colors hover:bg-red-50 hover:text-red-700"
-                    title="حذف المحادثة من النظام"
+                    title={isSelfChat ? 'مسح محادثتي' : 'حذف المحادثة من النظام'}
                     aria-label="حذف المحادثة"
                   >
                     <FiTrash2 size={18} />
                   </button>
                   <span className="hidden rounded-full bg-success-50 px-2.5 py-1 text-xs font-bold text-success-700 sm:inline">
-                    واتساب رسمي
+                    {isSelfChat ? 'خاصة ومجانية' : 'واتساب رسمي'}
                   </span>
                 </div>
               </div>
@@ -1371,6 +1585,8 @@ export default function Conversations() {
                   messages.map((message) => {
                     const out = message.direction === 'out'
                     const menuOpen = openMenuId === message.id
+                    const reaction = metaPayload(message).reaction
+                    const isTemp = String(message.id).startsWith('temp-')
                     const menuButton = (
                       <button
                         onClick={() => {
@@ -1396,42 +1612,84 @@ export default function Conversations() {
                             <MessageContent message={message} />
                           </div>
                           {out && menuButton}
+                          {/* Reaction chip (mine or the customer's) on the bubble's bottom corner. Tapping my own removes it. */}
+                          {reaction?.emoji && (
+                            <button
+                              type="button"
+                              onClick={() => reaction.by === 'me' && sendReaction(message, reaction.emoji)}
+                              className={`absolute -bottom-2.5 z-10 flex h-6 min-w-6 items-center justify-center rounded-full bg-white px-1.5 text-sm shadow-sm ring-1 ring-stone-200 ${
+                                out ? 'right-2' : 'left-2'
+                              } ${reaction.by === 'me' ? 'cursor-pointer' : 'cursor-default'}`}
+                              title={reaction.by === 'me' ? 'إزالة التفاعل' : 'تفاعل العميل'}
+                            >
+                              {reaction.emoji}
+                            </button>
+                          )}
                           {menuOpen && (
                             <div
                               className={`absolute top-9 z-30 w-[170px] max-w-[calc(100vw-2rem)] rounded-2xl bg-white py-1.5 shadow-pop ring-1 ring-stone-200 ${
                                 out ? 'right-0' : 'left-0'
                               }`}
                             >
-                              <button
-                                onClick={() => startReply(message)}
-                                className="flex w-full items-center gap-2.5 px-3 py-2 text-right text-sm font-medium text-stone-700 transition-colors hover:bg-stone-50"
-                              >
-                                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-stone-600">
-                                  <FiCornerUpLeft size={15} />
-                                </span>
-                                رد
-                              </button>
-                              <button
-                                onClick={() => openForward(message)}
-                                className="flex w-full items-center gap-2.5 px-3 py-2 text-right text-sm font-medium text-stone-700 transition-colors hover:bg-stone-50"
-                              >
-                                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-stone-600">
-                                  <FiShare size={15} />
-                                </span>
-                                إعادة توجيه
-                              </button>
-                              {out && message.type === 'text' && (
-                                <button
-                                  onClick={() => startEdit(message)}
-                                  className="flex w-full items-center gap-2.5 px-3 py-2 text-right text-sm font-medium text-stone-700 transition-colors hover:bg-stone-50"
-                                >
-                                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-stone-600">
-                                    <FiEdit size={15} />
-                                  </span>
-                                  تعديل
-                                </button>
+                              {!isTemp && !isSelfChat && (
+                                <>
+                                  <div className="flex items-center justify-around px-2 pb-1 pt-1.5">
+                                    {REACT_EMOJIS.map((emoji) => {
+                                      const active =
+                                        reaction?.by === 'me' && reaction?.emoji === emoji
+                                      return (
+                                        <button
+                                          key={emoji}
+                                          onClick={() => sendReaction(message, emoji)}
+                                          className={`rounded-full p-1 text-xl leading-none transition-transform hover:scale-125 ${
+                                            active ? 'bg-brand-50 ring-1 ring-brand-200' : ''
+                                          }`}
+                                          aria-label={`تفاعل ${emoji}`}
+                                        >
+                                          {emoji}
+                                        </button>
+                                      )
+                                    })}
+                                  </div>
+                                  <div className="mx-3 my-1 border-t border-stone-100" />
+                                </>
                               )}
-                              <div className="mx-3 my-1 border-t border-stone-100" />
+                              {/* My chat is local-only: no reply, forward,
+                                  reaction or edit — only delete. */}
+                              {!isSelfChat && (
+                                <>
+                                  <button
+                                    onClick={() => startReply(message)}
+                                    className="flex w-full items-center gap-2.5 px-3 py-2 text-right text-sm font-medium text-stone-700 transition-colors hover:bg-stone-50"
+                                  >
+                                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-stone-600">
+                                      <FiCornerUpLeft size={15} />
+                                    </span>
+                                    رد
+                                  </button>
+                                  <button
+                                    onClick={() => openForward(message)}
+                                    className="flex w-full items-center gap-2.5 px-3 py-2 text-right text-sm font-medium text-stone-700 transition-colors hover:bg-stone-50"
+                                  >
+                                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-stone-600">
+                                      <FiShare size={15} />
+                                    </span>
+                                    إعادة توجيه
+                                  </button>
+                                  {out && message.type === 'text' && (
+                                    <button
+                                      onClick={() => startEdit(message)}
+                                      className="flex w-full items-center gap-2.5 px-3 py-2 text-right text-sm font-medium text-stone-700 transition-colors hover:bg-stone-50"
+                                    >
+                                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-stone-600">
+                                        <FiEdit size={15} />
+                                      </span>
+                                      تعديل
+                                    </button>
+                                  )}
+                                  <div className="mx-3 my-1 border-t border-stone-100" />
+                                </>
+                              )}
                               <button
                                 onClick={() => deleteMessage(message)}
                                 className="flex w-full items-center gap-2.5 px-3 py-2 text-right text-sm font-medium text-red-600 transition-colors hover:bg-red-50"
@@ -1498,9 +1756,8 @@ export default function Conversations() {
                   <div className="mb-2 flex items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-sm">
                     <audio controls src={recorded.url} className="h-9 min-w-0 flex-1" />
                     <div className="flex shrink-0 gap-2">
-                      <Button size="sm" onClick={sendAudio} disabled={sending}>
-                        إرسال الصوتية
-                      </Button>
+                      {/* Send from the main send button below (same as text);
+                          this only discards the recording. */}
                       <Button size="sm" variant="ghost" onClick={discardRecorded}>
                         إلغاء
                       </Button>
@@ -1587,20 +1844,24 @@ export default function Conversations() {
                           </span>
                           <span className="text-[11px] font-bold text-stone-600">معرض</span>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAttachMenuOpen(false)
-                            sendLocation()
-                          }}
-                          disabled={activeCustomer.blocked || sending || sendingLocation}
-                          className="flex flex-1 flex-col items-center gap-1 rounded-xl px-1 py-2 transition-colors hover:bg-stone-50 disabled:opacity-50"
-                        >
-                          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
-                            <FiMapPin size={18} />
-                          </span>
-                          <span className="text-[11px] font-bold text-stone-600">موقع</span>
-                        </button>
+                        {/* Location and contact cards go through WhatsApp, so
+                            they are not available in my chat (local only). */}
+                        {!isSelfChat && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAttachMenuOpen(false)
+                              sendLocation()
+                            }}
+                            disabled={activeCustomer.blocked || sending || sendingLocation}
+                            className="flex flex-1 flex-col items-center gap-1 rounded-xl px-1 py-2 transition-colors hover:bg-stone-50 disabled:opacity-50"
+                          >
+                            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                              <FiMapPin size={18} />
+                            </span>
+                            <span className="text-[11px] font-bold text-stone-600">موقع</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
@@ -1615,24 +1876,26 @@ export default function Conversations() {
                           </span>
                           <span className="text-[11px] font-bold text-stone-600">ملف</span>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAttachMenuOpen(false)
-                            openContactPicker()
-                          }}
-                          disabled={activeCustomer.blocked || sending}
-                          className="flex flex-1 flex-col items-center gap-1 rounded-xl px-1 py-2 transition-colors hover:bg-stone-50 disabled:opacity-50"
-                        >
-                          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-50 text-violet-600">
-                            <FiUser size={18} />
-                          </span>
-                          <span className="text-[11px] font-bold text-stone-600">جهة اتصال</span>
-                        </button>
+                        {!isSelfChat && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAttachMenuOpen(false)
+                              openContactPicker()
+                            }}
+                            disabled={activeCustomer.blocked || sending}
+                            className="flex flex-1 flex-col items-center gap-1 rounded-xl px-1 py-2 transition-colors hover:bg-stone-50 disabled:opacity-50"
+                          >
+                            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-50 text-violet-600">
+                              <FiUser size={18} />
+                            </span>
+                            <span className="text-[11px] font-bold text-stone-600">جهة اتصال</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}
-                  <form onSubmit={sendText} className="flex items-end gap-2">
+                  <form onSubmit={handleSend} className="flex items-end gap-2">
                     <Textarea
                       ref={inputRef}
                       value={reply}
@@ -1640,9 +1903,11 @@ export default function Conversations() {
                       placeholder={
                         editingMessage
                           ? 'عدّل الرسالة...'
-                          : activeCustomer.blocked
-                            ? 'هذا العميل محظور — ألغِ الحظر للمراسلة'
-                            : 'اكتب ردك هنا...'
+                          : isSelfChat
+                            ? 'اكتب رسالة لنفسك...'
+                            : activeCustomer.blocked
+                              ? 'هذا العميل محظور — ألغِ الحظر للمراسلة'
+                              : 'اكتب ردك هنا...'
                       }
                       disabled={activeCustomer.blocked}
                       rows={1}
@@ -1667,13 +1932,13 @@ export default function Conversations() {
                     )}
                     <Button
                       type="submit"
-                      disabled={sending || !reply.trim() || activeCustomer.blocked}
+                      disabled={sending || (!reply.trim() && !isRecording && !recorded) || activeCustomer.blocked}
                       className="shrink-0"
                       // Don't let the send button steal focus from the input —
                       // the keyboard must stay open after sending.
                       onMouseDown={(e) => e.preventDefault()}
                     >
-                      {editingMessage ? 'حفظ التعديل' : 'إرسال'}
+                      {isRecording || recorded ? 'إرسال الصوتية' : editingMessage ? 'حفظ التعديل' : 'إرسال'}
                     </Button>
                   </form>
                 </div>

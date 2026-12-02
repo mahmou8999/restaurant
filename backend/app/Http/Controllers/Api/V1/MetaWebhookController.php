@@ -138,6 +138,29 @@ class MetaWebhookController extends Controller
             return;
         }
 
+        // A reaction to a message: store it on the target message's
+        // meta_payload (no new message row, no push notification, and
+        // never a new customer row). reaction.message_id is the wamid of
+        // the message being reacted to; an empty emoji removes it.
+        if (($message['type'] ?? '') === 'reaction') {
+            $targetWamid = (string) data_get($message, 'reaction.message_id', '');
+            $emoji = (string) data_get($message, 'reaction.emoji', '');
+            if ($targetWamid !== '') {
+                $target = WhatsappMessage::where('meta_message_id', $targetWamid)->first();
+                if ($target) {
+                    $payload = $target->meta_payload ?? [];
+                    if ($emoji === '') {
+                        unset($payload['reaction']);
+                    } else {
+                        $payload['reaction'] = ['emoji' => $emoji, 'by' => 'customer'];
+                    }
+                    $target->update(['meta_payload' => $payload]);
+                }
+            }
+
+            return;
+        }
+
         // The human-readable username (e.g. "@username", shown as
         // @username) comes from WhatsApp itself in the webhook's
         // contacts[].profile.username — it is NOT the BSUID number. Match
