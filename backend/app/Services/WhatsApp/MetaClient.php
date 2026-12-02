@@ -94,7 +94,7 @@ class MetaClient
      * it as a media message with an optional caption. $type is one of
      * 'image', 'video', 'document'. $replyTo is the wamid being quoted.
      */
-    public function sendMedia(string $phone, string $type, string $filePath, ?string $caption = null, ?string $replyTo = null): array
+    public function sendMedia(string $phone, string $type, string $filePath, ?string $caption = null, ?string $replyTo = null, ?string $filename = null): array
     {
         $mediaId = $this->uploadMedia($filePath);
         $media = ['id' => $mediaId];
@@ -102,7 +102,9 @@ class MetaClient
             $media['caption'] = $caption;
         }
         if ($type === 'document') {
-            $media['filename'] = basename($filePath);
+            // The name the customer sees in WhatsApp: the file's real
+            // name, not the random hash Laravel stored it under.
+            $media['filename'] = $filename ?: basename($filePath);
         }
 
         return $this->send($this->withContext([

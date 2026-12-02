@@ -89,6 +89,9 @@ class ConversationController extends Controller
         return response()->json([
             'customer' => $customer,
             'messages' => $messages,
+            // Free-form messages only reach the customer inside the 24h
+            // window; the chat shows an alert when it has closed.
+            'window_open' => $this->windowOpen($customer),
         ]);
     }
 
@@ -193,7 +196,10 @@ class ConversationController extends Controller
             $path = $file->store('whatsapp-media', 'local');
             $fullPath = Storage::disk('local')->path($path);
             $caption = $data['caption'] ?? null;
-            $response = $client->sendMedia($customer->recipientId(), $type, $fullPath, $caption, $replyToWamid);
+            // The customer must receive the file under its real name
+            // (e.g. "قائمة الأسعار.xlsx"), not the random stored name.
+            $originalName = $type === 'document' ? $file->getClientOriginalName() : null;
+            $response = $client->sendMedia($customer->recipientId(), $type, $fullPath, $caption, $replyToWamid, $originalName);
             $labels = ['image' => 'صورة', 'video' => 'فيديو', 'document' => 'ملف'];
             $message = WhatsappMessage::create([
                 'customer_id' => $customer->id,
@@ -201,10 +207,10 @@ class ConversationController extends Controller
                 'type' => $type,
                 'media_type' => $type,
                 'media_path' => $path,
-                'body' => $caption !== null && $caption !== '' ? $caption : $labels[$type],
+                'body' => $caption !== null && $caption !== '' ? $caption : ($originalName ?: $labels[$type]),
                 'meta_message_id' => data_get($response, 'messages.0.id'),
                 'status' => 'sent',
-                'meta_payload' => array_merge($response, $contextPayload ? ['context' => $contextPayload] : []),
+                'meta_payload' => array_merge($response, $contextPayload ? ['context' => $contextPayload] : [], $originalName ? ['filename' => $originalName] : []),
             ]);
         } elseif ($data['type'] === 'location') {
             $response = $client->sendLocation(
@@ -482,7 +488,34 @@ class ConversationController extends Controller
             abort(404);
         }
 
-        return Storage::disk('local')->response($message->media_path);
+        // Download under the file's real name (the name the customer
+        // sees), so the phone can open it with the right app.
+        $fileName = data_get($message->meta_payload, 'filename')
+            ?? data_get($message->meta_payload, 'document.filename')
+            ?? basename($message->media_path);
+
+        return Storage::disk('local')->response($message->media_path, $fileName);
+    }
+
+    /**
+     * The 24h customer-service window: free-form messages only reach
+     * the customer inside it. It opens on the customer's last message
+     * or on the last template (paid) message we sent, and closes 24h
+     * after the most recent of the two. Outside it, only a template
+     * (paid) message can reach the customer.
+     */
+    private function windowOpen(Customer $customer): bool
+    {
+        $lastOpening = WhatsappMessage::where('customer_id', $customer->id)
+            ->where(function ($q) {
+                $q->where('direction', 'in')
+                    ->orWhere(function ($q2) {
+                        $q2->where('direction', 'out')->where('type', 'template');
+                    });
+            })
+            ->max('created_at');
+
+        return $lastOpening !== null && $lastOpening->gt(now()->subHours(24));
     }
 
     /**

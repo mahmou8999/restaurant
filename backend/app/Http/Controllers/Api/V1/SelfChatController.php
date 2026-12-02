@@ -53,7 +53,11 @@ class SelfChatController extends Controller
             $message->media_path = $request->file('file')->store('self-chat', 'local');
             $message->media_type = $data['type'];
             if (! $message->body) {
-                $message->body = ['image' => 'صورة', 'video' => 'فيديو', 'document' => 'ملف'][$data['type']];
+                // A document keeps its real name, so it can be recognised
+                // and opened later by that name and type.
+                $message->body = $data['type'] === 'document'
+                    ? $request->file('file')->getClientOriginalName()
+                    : ['image' => 'صورة', 'video' => 'فيديو', 'document' => 'ملف'][$data['type']];
             }
         }
 
@@ -100,7 +104,14 @@ class SelfChatController extends Controller
             abort(404);
         }
 
-        return Storage::disk('local')->response($message->media_path);
+        // Download under the file's real name when the body carries it
+        // (a document keeps its original name), so it opens correctly.
+        $fileName = $message->type === 'document' && $message->body
+            && preg_match('/\.[a-z0-9]{2,5}$/i', $message->body)
+            ? $message->body
+            : basename($message->media_path);
+
+        return Storage::disk('local')->response($message->media_path, $fileName);
     }
 
     /**

@@ -221,9 +221,12 @@ class MetaWebhookController extends Controller
             $mediaType = $type === 'sticker' ? 'image' : $type;
             $mediaId = data_get($message, $type.'.id') ?? data_get($message, 'audio.id');
             // A media message can carry a caption — show it instead of the
-            // generic "media message" label.
+            // generic "media message" label. For a document, Meta also
+            // sends the original filename — show that, so the file can be
+            // recognised and opened by its real name and type.
             $caption = data_get($message, $type.'.caption');
-            $body = $type === 'audio' ? 'رسالة صوتية' : ($caption ?: 'رسالة وسائط');
+            $fileName = $type === 'document' ? data_get($message, 'document.filename') : null;
+            $body = $type === 'audio' ? 'رسالة صوتية' : ($fileName ?: ($caption ?: 'رسالة وسائط'));
             if ($mediaId) {
                 $mediaPath = $this->downloadAndStore((string) $mediaId, $mediaType);
             }
@@ -388,13 +391,35 @@ class MetaWebhookController extends Controller
     {
         try {
             $download = (new MetaClient)->downloadMedia($mediaId);
+            // The stored extension must match the real file type, or the
+            // file can never be opened by its viewer (a PDF saved as
+            // .bin downloads as an unknown file). Cover every document
+            // type WhatsApp can carry, not just audio/image/video.
             $ext = match ($download['mime']) {
                 'audio/ogg' => 'ogg',
                 'audio/mpeg' => 'mp3',
                 'audio/mp4' => 'm4a',
+                'audio/aac' => 'aac',
+                'audio/wav', 'audio/x-wav' => 'wav',
                 'image/jpeg' => 'jpg',
                 'image/png' => 'png',
+                'image/gif' => 'gif',
+                'image/webp' => 'webp',
                 'video/mp4' => 'mp4',
+                'video/quicktime' => 'mov',
+                'application/pdf' => 'pdf',
+                'application/msword' => 'doc',
+                'application/vnd.openxmlformats-officedocument.wordprocessingml.document' => 'docx',
+                'application/vnd.ms-excel' => 'xls',
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => 'xlsx',
+                'application/vnd.ms-powerpoint' => 'ppt',
+                'application/vnd.openxmlformats-officedocument.presentationml.presentation' => 'pptx',
+                'application/vnd.oasis.opendocument.text' => 'odt',
+                'application/vnd.oasis.opendocument.spreadsheet' => 'ods',
+                'application/vnd.oasis.opendocument.presentation' => 'odp',
+                'text/plain' => 'txt',
+                'text/csv' => 'csv',
+                'application/zip' => 'zip',
                 default => 'bin',
             };
             $path = 'whatsapp-media/'.uniqid('in_', true).'.'.$ext;

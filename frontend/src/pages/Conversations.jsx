@@ -1,9 +1,86 @@
 import { useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { FiArrowDown, FiArrowRight, FiCamera, FiCheck, FiCornerUpLeft, FiEdit, FiFile, FiImage, FiMapPin, FiMic, FiMoreHorizontal, FiPaperclip, FiPause, FiPhone, FiPlay, FiShare, FiSlash, FiTrash, FiTrash2, FiUser, FiX } from 'react-icons/fi'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Capacitor } from '@capacitor/core'
+import { Directory, Filesystem } from '@capacitor/filesystem'
+import { FileOpener } from '@capacitor-community/file-opener'
+import { FiAlertTriangle, FiArrowDown, FiArrowRight, FiCamera, FiCheck, FiCornerUpLeft, FiEdit, FiExternalLink, FiFile, FiImage, FiMapPin, FiMic, FiMoreHorizontal, FiPaperclip, FiPause, FiPhone, FiPlay, FiShare, FiSlash, FiTrash, FiTrash2, FiUser, FiX } from 'react-icons/fi'
 import api, { errorMessage, listOf, payloadOf } from '../lib/api'
 import { formatTime } from '../lib/format'
 import { Alert, Button, EmptyState, Input, LoadingState, Modal, Spinner, Textarea } from '../components/ui'
+
+// A file's extension from its MIME type (the server sends the real type;
+// the fallback covers old messages stored without one).
+const EXT_BY_MIME = {
+  'application/pdf': 'pdf',
+  'application/msword': 'doc',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.ms-excel': 'xls',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/vnd.ms-powerpoint': 'ppt',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+  'application/vnd.oasis.opendocument.text': 'odt',
+  'application/vnd.oasis.opendocument.spreadsheet': 'ods',
+  'application/vnd.oasis.opendocument.presentation': 'odp',
+  'text/plain': 'txt',
+  'text/csv': 'csv',
+  'application/zip': 'zip',
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+  'video/mp4': 'mp4',
+  'audio/mpeg': 'mp3',
+  'audio/ogg': 'ogg',
+}
+
+const MIME_BY_EXT = Object.fromEntries(Object.entries(EXT_BY_MIME).map(([m, e]) => [e, m]))
+
+// The file's real name, in priority order: the name stored by the
+// backend (outbound original name / inbound Meta filename), the message
+// body when it already is a filename, otherwise a generated name with
+// the right extension so the phone picks the right app to open it.
+function documentFileName(message, mimeType) {
+  const stored = message.meta_payload?.filename || message.meta_payload?.document?.filename
+  if (stored) return stored
+  if (message.body && /\.[a-z0-9]{2,5}$/i.test(message.body)) return message.body
+  const ext = EXT_BY_MIME[mimeType] || 'bin'
+  return `ملف.${ext}`
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onloadend = () => {
+      const dataUrl = reader.result || ''
+      resolve(String(dataUrl).split(',')[1] || '')
+    }
+    reader.onerror = reject
+    reader.readAsDataURL(blob)
+  })
+}
+
+// Open a document the way a phone user expects: in the system's own
+// viewer (PDF reader, Excel, ...). Inside the app the file is written to
+// the cache and handed to the default app; on the web it opens in a new
+// tab, where the browser previews it (PDF) or downloads it.
+async function openDocument(message, blob, mimeType) {
+  const fileName = documentFileName(message, mimeType)
+  const url = window.URL.createObjectURL(blob)
+  if (!Capacitor.isNativePlatform()) {
+    window.open(url, '_blank', 'noopener,noreferrer')
+    return
+  }
+  const base64 = await blobToBase64(blob)
+  const saved = await Filesystem.writeFile({
+    path: fileName,
+    data: base64,
+    directory: Directory.Cache,
+  })
+  await FileOpener.open({
+    filePath: saved.uri,
+    contentType: mimeType || MIME_BY_EXT[fileName.split('.').pop()?.toLowerCase()] || 'application/octet-stream',
+  })
+}
 
 function VoiceNote({ messageId, label, localUrl, selfChat }) {
   const [playing, setPlaying] = useState(false)
@@ -135,8 +212,12 @@ function CustomerAvatar({ name, id, size = 'md' }) {
 // document as a download row.
 function MediaAttachment({ message }) {
   const [url, setUrl] = useState(message.localUrl || null)
+  const [blob, setBlob] = useState(null)
+  const [mimeType, setMimeType] = useState('')
   const [loading, setLoading] = useState(!message.localUrl)
   const [failed, setFailed] = useState(false)
+  const [opening, setOpening] = useState(false)
+  const [openError, setOpenError] = useState('')
 
   useEffect(() => {
     // Optimistic (just-sent) media: preview the local file directly.
@@ -153,7 +234,11 @@ function MediaAttachment({ message }) {
       try {
         const res = await api.get(mediaUrlFor(message), { responseType: 'blob' })
         objectUrl = window.URL.createObjectURL(res.data)
-        if (alive) setUrl(objectUrl)
+        if (alive) {
+          setUrl(objectUrl)
+          setBlob(res.data)
+          setMimeType(res.data.type || '')
+        }
       } catch {
         if (alive) setFailed(true)
       } finally {
@@ -181,14 +266,38 @@ function MediaAttachment({ message }) {
     return <video controls src={url} preload="metadata" className="max-w-full rounded-xl" />
   }
   if (message.type === 'document') {
-    const label = message.body && !GENERIC_LABELS.has(message.body) ? message.body : 'ملف'
+    const label = documentFileName(message, mimeType)
+    const open = async () => {
+      if (!blob || opening) return
+      setOpening(true)
+      setOpenError('')
+      try {
+        await openDocument(message, blob, mimeType)
+      } catch {
+        setOpenError('تعذّر فتح الملف — جرّب تحميله وفتحه من جهازك.')
+      } finally {
+        setOpening(false)
+      }
+    }
     return (
-      <span className="flex items-center gap-2 rounded-xl bg-white/70 px-3 py-2 ring-1 ring-stone-200">
-        <FiFile size={18} className="shrink-0 text-stone-500" />
-        <span className="min-w-0 flex-1 truncate font-bold text-stone-700">{label}</span>
-        <a href={url} download className="shrink-0 font-bold text-brand-700 hover:underline">
-          تحميل
-        </a>
+      <span className="flex flex-col gap-1">
+        <span className="flex items-center gap-2 rounded-xl bg-white/70 px-3 py-2 ring-1 ring-stone-200">
+          <FiFile size={18} className="shrink-0 text-stone-500" />
+          <span className="min-w-0 flex-1 truncate font-bold text-stone-700">{label}</span>
+          <button
+            type="button"
+            onClick={open}
+            disabled={opening}
+            className="flex shrink-0 items-center gap-1 font-bold text-brand-700 hover:underline disabled:opacity-50"
+          >
+            {opening ? <Spinner className="h-4 w-4" /> : <FiExternalLink size={15} />}
+            فتح
+          </button>
+          <a href={url} download={label} className="shrink-0 font-bold text-brand-700 hover:underline">
+            تحميل
+          </a>
+        </span>
+        {openError && <span className="text-xs text-red-600">{openError}</span>}
       </span>
     )
   }
@@ -358,9 +467,15 @@ export default function Conversations() {
   // returns to the list); closing it removes the param. A tapped push
   // notification deep-links here via ?customer=<id>.
   const [searchParams, setSearchParams] = useSearchParams()
+  const navigate = useNavigate()
   const openingIdRef = useRef(null)
   const [activeCustomer, setActiveCustomer] = useState(null)
   const [messages, setMessages] = useState([])
+  // The 24h customer-service window for the open chat: free-form messages
+  // only reach the customer inside it. The alert lives ONLY in this chat
+  // screen — leaving the chat unmounts it, so it disappears on its own.
+  const [windowOpen, setWindowOpen] = useState(true)
+  const [showWindowAlert, setShowWindowAlert] = useState(false)
   const [loadingList, setLoadingList] = useState(true)
   const [loadingChat, setLoadingChat] = useState(false)
   const [error, setError] = useState('')
@@ -517,6 +632,7 @@ export default function Conversations() {
         const res = await api.get('/self-chat/messages')
         const data = payloadOf(res)
         setActiveCustomer(SELF_CHAT_CUSTOMER)
+        setWindowOpen(true)
         setMessages((prev) => {
           const server = data.messages?.data || []
           const temps = prev.filter((m) => String(m.id).startsWith('temp-') && m.customer_id === 'self')
@@ -547,6 +663,7 @@ export default function Conversations() {
       const res = await api.get(`/conversations/${id}`)
       const data = payloadOf(res)
       setActiveCustomer(data.customer)
+      setWindowOpen(data.window_open !== false)
       // Keep optimistic temp messages the server hasn't confirmed yet — a
       // refetch must never make a just-sent message vanish for 3s. A temp
       // is confirmed when the server already has the same outbound message
@@ -671,6 +788,17 @@ export default function Conversations() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages, activeId])
 
+  // The 24h window guard: a free-form message (text, media, voice,
+  // location, contact) only reaches the customer while the window is
+  // open. Outside it, Meta drops it (error 131047) — so instead of
+  // sending it to nowhere, show the alert in this chat and offer a
+  // template. My chat is local-only, so it never needs a window.
+  const requireWindow = () => {
+    if (isSelfChat || windowOpen) return true
+    setShowWindowAlert(true)
+    return false
+  }
+
   const sendText = async (e) => {
     e.preventDefault()
     if (!reply.trim() || !activeId) return
@@ -700,6 +828,10 @@ export default function Conversations() {
       focusInput()
       return
     }
+
+    // A new free-form message only reaches the customer inside the 24h
+    // window — outside it, show the alert instead of sending to nowhere.
+    if (!requireWindow()) return
 
     // Optimistic: show the message instantly and keep typing — no waiting
     // for the server round-trip (which took ~3s) and no keyboard close.
@@ -737,6 +869,7 @@ export default function Conversations() {
     const rec = override || recorded
     const chatId = activeIdRef.current
     if (!rec || !chatId) return
+    if (!requireWindow()) return
     const { blob, ext, url: previewUrl } = rec
     const replyTo = replyingTo
     setSending(true)
@@ -937,6 +1070,7 @@ export default function Conversations() {
   // Optimistic like the other sends: the card shows instantly.
   const sendContact = async (contactCustomer) => {
     if (!contactCustomer || !activeId || contactSending) return
+    if (!requireWindow()) return
     const chatId = activeId
     const replyTo = replyingTo
     const name = displayName(contactCustomer)
@@ -979,6 +1113,7 @@ export default function Conversations() {
 
   const sendMediaFile = async (file) => {
     if (!file || !activeId) return
+    if (!requireWindow()) return
     const chatId = activeId
     const type = file.type?.startsWith('image/')
       ? 'image'
@@ -1027,6 +1162,7 @@ export default function Conversations() {
 
   const sendLocation = () => {
     if (!activeId || sendingLocation) return
+    if (!requireWindow()) return
     const chatId = activeId
     if (!navigator.geolocation) {
       setError('المتصفح ده مش بيدعم تحديد الموقع.')
@@ -1722,6 +1858,27 @@ export default function Conversations() {
               </div>
 
               <div className="sticky bottom-0 z-10 border-t border-stone-100 bg-white p-3">
+                {/* 24h window alert — lives ONLY inside this chat. When the
+                    window has closed, a free-form message cannot reach the
+                    customer (Meta drops it), so the banner says so and
+                    offers a template instead. Leaving the chat unmounts
+                    this whole screen, so the alert disappears with it. */}
+                {!isSelfChat && !windowOpen && (
+                  <div className="mb-2 flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2.5 text-sm ring-1 ring-amber-200">
+                    <FiAlertTriangle size={18} className="mt-0.5 shrink-0 text-amber-600" />
+                    <div className="min-w-0 flex-1">
+                      <p className="font-bold text-amber-800">انتهت النافذة المجانية (٢٤ ساعة)</p>
+                      <p className="text-amber-700">الرسائل العادية لن تصل إلى هذا العميل — أرسل قالباً (رسالة مدفوعة) ليستلمها.</p>
+                    </div>
+                    <Button
+                      size="sm"
+                      onClick={() => navigate(`/send?customer=${activeId}`)}
+                      className="shrink-0"
+                    >
+                      إرسال قالب
+                    </Button>
+                  </div>
+                )}
                 {recordingError && (
                   <div className="mb-2 rounded-xl bg-red-50 px-3 py-2 text-sm font-bold text-red-700">
                     {recordingError}
@@ -1948,7 +2105,7 @@ export default function Conversations() {
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.txt"
+                  accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.odt,.ods,.odp"
                   className="pointer-events-none absolute h-px w-px opacity-0"
                   onChange={(e) => {
                     const f = e.target.files?.[0]
@@ -1987,6 +2144,32 @@ export default function Conversations() {
 
       {/* Click-away layer for the open message menu */}
       {openMenuId !== null && <div className="fixed inset-0 z-20" onClick={() => setOpenMenuId(null)} />}
+
+      {/* 24h window alert: shown when a free-form send is attempted after
+          the window closed. It never goes to the customer — it is only
+          for the owner, inside this chat. */}
+      <Modal open={showWindowAlert} onClose={() => setShowWindowAlert(false)} title="النافذة المجانية انتهت">
+        <div className="flex items-start gap-3">
+          <FiAlertTriangle size={22} className="mt-0.5 shrink-0 text-amber-600" />
+          <div>
+            <p className="font-bold text-stone-900">انتهت الـ ٢٤ ساعة منذ آخر رسالة من العميل أو آخر قالب أرسلته له.</p>
+            <p className="mt-1 text-stone-600">لو بعت رسالة عادية دلوقتي مش هتوصل للعميل — واتساب بيرفض الرسائل العادية خارج النافذة. لازم تبعت قالب (رسالة مدفوعة) عشان يستلمها، وبعدها هتتفتح نافذة جديدة ٢٤ ساعة.</p>
+          </div>
+        </div>
+        <div className="mt-5 flex justify-end gap-2">
+          <Button variant="ghost" onClick={() => setShowWindowAlert(false)}>
+            إلغاء
+          </Button>
+          <Button
+            onClick={() => {
+              setShowWindowAlert(false)
+              navigate(`/send?customer=${activeId}`)
+            }}
+          >
+            إرسال قالب
+          </Button>
+        </div>
+      </Modal>
 
       <Modal open={!!forwardingMessage} onClose={() => setForwardingMessage(null)} title="إعادة توجيه">
         <Input
