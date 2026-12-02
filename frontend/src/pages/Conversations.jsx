@@ -581,7 +581,6 @@ export default function Conversations() {
   const audioCtxRef = useRef(null)
   const analyserRef = useRef(null)
   const micRafRef = useRef(null)
-  const chatEndRef = useRef(null)
   // Messages scroll area: WhatsApp-style follow behaviour + scroll-down button.
   const messagesScrollRef = useRef(null)
   const [isAtBottom, setIsAtBottom] = useState(true)
@@ -855,9 +854,17 @@ export default function Conversations() {
     const chatChanged = lastChatIdRef.current !== activeId
     lastChatIdRef.current = activeId
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= 40
-    if (forceScrollRef.current || chatChanged || atBottom) {
+    const shouldJump = forceScrollRef.current || chatChanged
+    if (shouldJump || atBottom) {
+      // Scroll the container itself to the very bottom (direct scrollTop,
+      // NOT scrollIntoView — scrollIntoView can scroll the wrong ancestor
+      // inside the app's WebView and leave the chat stuck at the top,
+      // showing the oldest loaded message instead of the latest one).
+      // Instant when a chat opens or a message is sent; smooth for a new
+      // arrival while the user is already at the bottom.
+      if (shouldJump) el.scrollTop = el.scrollHeight
+      else el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
       forceScrollRef.current = false
-      chatEndRef.current?.scrollIntoView({ behavior: chatChanged ? 'auto' : 'smooth' })
       setIsAtBottom(true)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1953,7 +1960,6 @@ export default function Conversations() {
                     )
                   })
                 )}
-                <div ref={chatEndRef} />
                 </div>
                 {activeCustomer && !isAtBottom && !attachMenuOpen && (
                   <button
