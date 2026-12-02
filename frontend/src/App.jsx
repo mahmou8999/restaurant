@@ -38,16 +38,30 @@ function useAndroidBackButton() {
     CapacitorApp.addListener('backButton', () => {
       const { pathname, search } = location
       const params = new URLSearchParams(search)
+      const idx = window.history.state?.idx
+      const canGoBack = typeof idx === 'number' && idx > 0
       if (pathname === '/conversations' && params.get('customer')) {
-        navigate('/conversations')
+        // In a chat: POP the chat entry off the history stack. Pushing
+        // a fresh list entry here (navigate('/conversations')) leaves
+        // the chat entry underneath, so the next back press returns to
+        // the chat instead of the dashboard. When there is no history
+        // to pop (deep link / refresh straight into a chat), replace
+        // the entry with the list instead.
+        if (canGoBack) navigate(-1)
+        else navigate('/conversations', { replace: true })
+        return
+      }
+      if (pathname === '/conversations') {
+        // On the list: back goes to the dashboard (then back again
+        // exits the app).
+        navigate('/dashboard')
         return
       }
       if (pathname === '/dashboard' || pathname === '/') {
         CapacitorApp.exitApp()
         return
       }
-      const idx = window.history.state?.idx
-      if (typeof idx === 'number' && idx > 0) {
+      if (canGoBack) {
         navigate(-1)
       } else {
         navigate('/dashboard')
