@@ -506,6 +506,8 @@ class ConversationController extends Controller
      */
     private function windowOpen(Customer $customer): bool
     {
+        // max() returns the raw DB string, not a Carbon instance, so
+        // parse it before comparing.
         $lastOpening = WhatsappMessage::where('customer_id', $customer->id)
             ->where(function ($q) {
                 $q->where('direction', 'in')
@@ -515,7 +517,7 @@ class ConversationController extends Controller
             })
             ->max('created_at');
 
-        return $lastOpening !== null && $lastOpening->gt(now()->subHours(24));
+        return $lastOpening !== null && \Carbon\Carbon::parse($lastOpening)->gt(now()->subHours(24));
     }
 
     /**
