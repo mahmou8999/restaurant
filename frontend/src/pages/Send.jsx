@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { FiCheck } from 'react-icons/fi'
 import api, { errorMessage, listOf, payloadOf } from '../lib/api'
@@ -36,13 +36,69 @@ export default function Send() {
   const [selectAll, setSelectAll] = useState(false)
   const [search, setSearch] = useState('')
   const [sending, setSending] = useState(false)
+  // Recipients load in pages (50 per page), never all at once — the old
+  // code fetched 1000 customers in one response and rendered them all.
+  // totalReceivable is the count "select all" actually sends to (the
+  // backend's `all: true` ignores any search filter).
+  const [totalReceivable, setTotalReceivable] = useState(0)
+  const [sendLoadingMore, setSendLoadingMore] = useState(false)
+  const sendListRef = useRef(null)
+  const sendPageRef = useRef(1)
+  const sendHasMoreRef = useRef(true)
+  const sendLoadingMoreRef = useRef(false)
+
+  // One page of receivable customers (server-side search). mode 'replace'
+  // is a fresh load (initial open / search changed); 'append' is the next
+  // page when the user scrolls to the bottom of the list.
+  const loadCustomers = async (q = '', { page = 1, mode = 'replace' } = {}) => {
+    if (mode === 'append') {
+      if (sendLoadingMoreRef.current || !sendHasMoreRef.current) return
+      sendLoadingMoreRef.current = true
+      setSendLoadingMore(true)
+    }
+    try {
+      const res = await api.get('/customers', {
+        params: { receivable: 1, per_page: 50, page, search: q || undefined },
+      })
+      const pageData = res.data
+      const items = Array.isArray(pageData?.data) ? pageData.data : []
+      const hasMore = pageData?.current_page < pageData?.last_page
+      if (!q) setTotalReceivable(pageData?.total || 0)
+      if (mode === 'append') {
+        sendPageRef.current = page
+        sendHasMoreRef.current = hasMore
+        setCustomers((prev) => {
+          const seen = new Set(prev.map((c) => c.id))
+          return [...prev, ...items.filter((c) => !seen.has(c.id))]
+        })
+      } else {
+        sendPageRef.current = 1
+        sendHasMoreRef.current = hasMore
+        setCustomers(items)
+      }
+      return items
+    } catch (err) {
+      setError(errorMessage(err))
+      return []
+    } finally {
+      if (mode === 'append') {
+        sendLoadingMoreRef.current = false
+        setSendLoadingMore(false)
+      }
+    }
+  }
+
+  const handleSendListScroll = () => {
+    const el = sendListRef.current
+    if (!el) return
+    if (el.scrollHeight - el.scrollTop - el.clientHeight <= 200) {
+      loadCustomers(search, { page: sendPageRef.current + 1, mode: 'append' })
+    }
+  }
 
   useEffect(() => {
-    Promise.all([
-      api.get('/templates'),
-      api.get('/customers', { params: { receivable: 1, per_page: 1000 } }),
-    ])
-      .then(([tRes, cRes]) => {
+    api.get('/templates')
+      .then((tRes) => {
         // Only Meta-approved templates can be sent; the rest are shown
         // below as disabled with their approval status.
         const all = listOf(payloadOf(tRes))
@@ -50,29 +106,46 @@ export default function Send() {
         setTemplates(tList)
         setPendingTemplates(all.filter((t) => t.status !== 'approved'))
         if (tList[0]) setSelectedTemplate(tList[0])
-        const cData = payloadOf(cRes)
-        const cList = listOf(cData)
-        setCustomers(cList)
-        // Deep link from a chat whose 24h window closed (?customer=<id>):
-        // pre-select that customer so a template goes straight to him.
-        const preselect = Number(searchParams.get('customer'))
-        if (preselect && cList.some((c) => c.id === preselect)) {
-          setSelectedIds(new Set([preselect]))
-        }
       })
       .catch((err) => setError(errorMessage(err)))
+    loadCustomers('')
+      .then((cList) => {
+        // Deep link from a chat whose 24h window closed (?customer=<id>):
+        // pre-select that customer so a template goes straight to him.
+        // He may sit beyond page 1, so fetch him directly when needed.
+        const preselect = Number(searchParams.get('customer'))
+        if (!preselect) return
+        if (cList.some((c) => c.id === preselect)) {
+          setSelectedIds(new Set([preselect]))
+          return
+        }
+        api.get(`/customers/${preselect}`)
+          .then((r) => {
+            const c = payloadOf(r)
+            if (c?.id) {
+              setCustomers((prev) => (prev.some((x) => x.id === c.id) ? prev : [c, ...prev]))
+              setSelectedIds(new Set([preselect]))
+            }
+          })
+          .catch(() => {})
+      })
       .finally(() => setLoading(false))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const filteredCustomers = useMemo(() => {
-    const q = search.trim()
-    if (!q) return customers
-    return customers.filter(
-      (c) => c.name.includes(q) || c.phone.includes(q) || (c.city || '').includes(q),
-    )
-  }, [customers, search])
+  // Searching is server-side (debounced) — the list reloads from page 1.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      loadCustomers(search)
+    }, 300)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search])
 
-  const recipientCount = selectAll ? customers.length : selectedIds.size
+  // The server already searched; the loaded list IS the filtered list.
+  const filteredCustomers = customers
+
+  const recipientCount = selectAll ? totalReceivable : selectedIds.size
   const preview = costPreview(recipientCount)
 
   const templateVariables = selectedTemplate?.variables || []
@@ -300,7 +373,7 @@ export default function Send() {
                 placeholder="ابحث بالاسم أو الجوال..."
               />
             </div>
-            <div className="max-h-96 overflow-y-auto thin-scroll">
+            <div ref={sendListRef} onScroll={handleSendListScroll} className="max-h-96 overflow-y-auto thin-scroll">
               {filteredCustomers.length === 0 ? (
                 <EmptyState title="لا يوجد عملاء مطابقون" subtitle="جرّب بحثاً آخر أو أضف عملاء من صفحة العملاء." />
               ) : (
@@ -328,6 +401,11 @@ export default function Send() {
                     )
                   })}
                 </ul>
+              )}
+              {sendLoadingMore && (
+                <div className="flex justify-center py-3">
+                  <Spinner />
+                </div>
               )}
             </div>
           </Card>

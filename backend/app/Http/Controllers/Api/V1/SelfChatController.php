@@ -18,13 +18,24 @@ class SelfChatController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
-        $messages = SelfChatMessage::where('user_id', $request->user()->id)
-            ->orderBy('id')
-            ->limit(200)
-            ->get()
+        // Latest 50 first (the chat opens at the bottom). Older notes
+        // load on scroll-up via ?before_id=<id> — same cursor pattern as
+        // a real chat. Previously this returned up to 200 notes in one go.
+        $query = SelfChatMessage::where('user_id', $request->user()->id)
+            ->orderByDesc('id');
+        if ($beforeId = (int) $request->query('before_id')) {
+            $query->where('id', '<', $beforeId);
+        }
+        $page = $query->take(51)->get();
+        $hasMore = $page->count() > 50;
+        $messages = $page->take(50)->reverse()->values()
             ->map(fn (SelfChatMessage $m) => $this->present($m));
 
-        return response()->json(['messages' => ['data' => $messages]]);
+        return response()->json(['messages' => [
+            'data' => $messages,
+            'has_more' => $hasMore,
+            'oldest_id' => $messages->first()['id'] ?? null,
+        ]]);
     }
 
     /** Store a message in my chat (text, media or a voice note). */

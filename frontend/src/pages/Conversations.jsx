@@ -587,15 +587,79 @@ export default function Conversations() {
   const [isAtBottom, setIsAtBottom] = useState(true)
   const forceScrollRef = useRef(false)
   const lastChatIdRef = useRef(null)
+  // Pagination — the list and the chat load in pages, never all at once.
+  // List: 30 conversations per page, the next page on scroll-down.
+  // Chat: the latest 50 messages, older ones on scroll-up. Refs (not
+  // state) so the scroll handlers — which fire outside a render — never
+  // read a stale page number.
+  const listScrollRef = useRef(null)
+  const listPageRef = useRef(1)
+  const listHasMoreRef = useRef(true)
+  const listLoadingMoreRef = useRef(false)
+  const [listLoadingMore, setListLoadingMore] = useState(false)
+  const msgHasMoreRef = useRef(true)
+  const msgLoadingMoreRef = useRef(false)
+  const [msgLoadingMore, setMsgLoadingMore] = useState(false)
+  // Set when older messages are prepended: { oldHeight, oldTop } — the
+  // effect below shifts the scroll down by the height of the added rows
+  // so the message being read stays put.
+  const pendingScrollAdjustRef = useRef(null)
 
-  const loadList = async (q = '') => {
+  // The list loads in pages (30 per page), never all at once. Modes:
+  // 'replace' — fresh load (initial open, or the search text changed):
+  //   page 1 replaces the list. 'append' — the user scrolled to the
+  //   bottom: the next page is appended. 'refresh' — the ping saw a
+  //   change: page 1 is merged in (new/updated conversations move to
+  //   the top, later pages already loaded stay put), so the scroll
+  //   position never jumps.
+  const loadList = async (q = '', { page = 1, mode = 'replace' } = {}) => {
+    if (mode === 'append') {
+      if (listLoadingMoreRef.current || !listHasMoreRef.current) return
+      listLoadingMoreRef.current = true
+      setListLoadingMore(true)
+    }
     try {
-      const res = await api.get('/conversations', { params: { search: q || undefined } })
-      setCustomers(listOf(payloadOf(res)))
+      const res = await api.get('/conversations', { params: { search: q || undefined, page } })
+      const pageData = res.data
+      const items = Array.isArray(pageData?.data) ? pageData.data : []
+      const hasMore = pageData?.current_page < pageData?.last_page
+      if (mode === 'append') {
+        listPageRef.current = page
+        listHasMoreRef.current = hasMore
+        setCustomers((prev) => {
+          const seen = new Set(prev.map((c) => c.id))
+          return [...prev, ...items.filter((c) => !seen.has(c.id))]
+        })
+      } else if (mode === 'refresh') {
+        // Keep the highest page loaded; a new conversation may have
+        // opened a new page, so remember that more may exist.
+        listHasMoreRef.current = listHasMoreRef.current || hasMore
+        setCustomers((prev) => {
+          const freshIds = new Set(items.map((c) => c.id))
+          return [...items, ...prev.filter((c) => !freshIds.has(c.id))]
+        })
+      } else {
+        listPageRef.current = 1
+        listHasMoreRef.current = hasMore
+        setCustomers(items)
+      }
     } catch (err) {
       setError(errorMessage(err))
     } finally {
+      if (mode === 'append') {
+        listLoadingMoreRef.current = false
+        setListLoadingMore(false)
+      }
       setLoadingList(false)
+    }
+  }
+
+  // Next page when the user scrolls near the bottom of the list.
+  const handleListScroll = () => {
+    const el = listScrollRef.current
+    if (!el) return
+    if (el.scrollHeight - el.scrollTop - el.clientHeight <= 200) {
+      loadList(searchRef.current, { page: listPageRef.current + 1, mode: 'append' })
     }
   }
 
@@ -624,57 +688,52 @@ export default function Conversations() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams])
 
-  const loadChat = async (id, showSpinner = true) => {
-    // My chat: messages come from the local-only endpoint (never WhatsApp).
-    if (id === 'self') {
-      if (showSpinner) setLoadingChat(true)
-      try {
-        const res = await api.get('/self-chat/messages')
-        const data = payloadOf(res)
-        setActiveCustomer(SELF_CHAT_CUSTOMER)
-        setWindowOpen(true)
-        setMessages((prev) => {
-          const server = data.messages?.data || []
-          const temps = prev.filter((m) => String(m.id).startsWith('temp-') && m.customer_id === 'self')
-          if (!temps.length) return server
-          const kept = temps.filter(
-            (t) =>
-              !server.some(
-                (s) =>
-                  s.direction === 'out' &&
-                  s.type === t.type &&
-                  s.body === t.body &&
-                  Math.abs(new Date(s.created_at) - new Date(t.created_at)) < 15000,
-              ),
-          )
-          return kept.length ? [...server, ...kept] : server
-        })
-        setActiveId('self')
-        refreshSelfLast()
-      } catch (err) {
-        setError(errorMessage(err))
-      } finally {
-        if (showSpinner) setLoadingChat(false)
-      }
-      return
+  // Load a chat's messages — in pages, never all at once. Modes:
+  // 'open' — opening the chat: the latest 50 messages replace the list.
+  // 'refresh' — the ping saw a change: the latest 50 are MERGED in
+  //   (existing messages get their fresh status/ticks, genuinely new
+  //   ones are appended), older pages already loaded stay put.
+  // 'older' — the user scrolled to the top: the 50 messages older than
+  //   the oldest loaded one are prepended (the scroll position is kept
+  //   by the effect below, so the view doesn't jump).
+  const loadChat = async (id, showSpinner = true, mode = 'open') => {
+    const isSelf = id === 'self'
+    const url = isSelf ? '/self-chat/messages' : `/conversations/${id}`
+    const params = {}
+    if (mode === 'older') {
+      const oldest = messages.find((m) => !String(m.id).startsWith('temp-'))
+      if (!oldest) return
+      if (msgLoadingMoreRef.current || !msgHasMoreRef.current) return
+      msgLoadingMoreRef.current = true
+      setMsgLoadingMore(true)
+      params.before_id = oldest.id
     }
     if (showSpinner) setLoadingChat(true)
     try {
-      const res = await api.get(`/conversations/${id}`)
+      const res = await api.get(url, { params })
       const data = payloadOf(res)
-      setActiveCustomer(data.customer)
-      setWindowOpen(data.window_open !== false)
-      // Keep optimistic temp messages the server hasn't confirmed yet — a
-      // refetch must never make a just-sent message vanish for 3s. A temp
-      // is confirmed when the server already has the same outbound message
-      // (same type + body, created within 15s).
+      const server = data.messages?.data || []
+      msgHasMoreRef.current = data.messages?.has_more === true
+      if (isSelf) {
+        setActiveCustomer(SELF_CHAT_CUSTOMER)
+        setWindowOpen(true)
+      } else {
+        setActiveCustomer(data.customer)
+        setWindowOpen(data.window_open !== false)
+      }
+      if (mode === 'older') {
+        const el = messagesScrollRef.current
+        pendingScrollAdjustRef.current = { oldHeight: el?.scrollHeight || 0, oldTop: el?.scrollTop || 0 }
+      }
       setMessages((prev) => {
-        const server = data.messages?.data || []
-        // Only temps for THIS chat (a temp from another chat must never
-        // leak into this chat's list when switching chats).
+        // Keep optimistic temp messages the server hasn't confirmed yet
+        // — a refetch must never make a just-sent message vanish for
+        // 3s. A temp is confirmed when the server already has the same
+        // outbound message (same type + body, created within 15s). Only
+        // temps for THIS chat (a temp from another chat must never leak
+        // into this chat's list when switching chats).
         const temps = prev.filter((m) => String(m.id).startsWith('temp-') && m.customer_id === id)
-        if (!temps.length) return server
-        const kept = temps.filter(
+        const keptTemps = temps.filter(
           (t) =>
             !server.some(
               (s) =>
@@ -684,12 +743,28 @@ export default function Conversations() {
                 Math.abs(new Date(s.created_at) - new Date(t.created_at)) < 15000,
             ),
         )
-        return kept.length ? [...server, ...kept] : server
+        if (mode === 'older') {
+          const seen = new Set(prev.map((m) => m.id))
+          return [...server.filter((m) => !seen.has(m.id)), ...prev]
+        }
+        if (mode === 'refresh') {
+          const byId = new Map(server.map((m) => [m.id, m]))
+          const prevIds = new Set(prev.map((m) => m.id))
+          const updated = prev.map((m) => byId.get(m.id) || m)
+          const fresh = server.filter((m) => !prevIds.has(m.id))
+          return [...updated, ...fresh, ...keptTemps]
+        }
+        return keptTemps.length ? [...server, ...keptTemps] : server
       })
       setActiveId(id)
+      if (isSelf) refreshSelfLast()
     } catch (err) {
       setError(errorMessage(err))
     } finally {
+      if (mode === 'older') {
+        msgLoadingMoreRef.current = false
+        setMsgLoadingMore(false)
+      }
       if (showSpinner) setLoadingChat(false)
     }
   }
@@ -719,9 +794,9 @@ export default function Conversations() {
         }
         if (data.latest_id !== prev.latest_id || data.latest_updated !== prev.latest_updated) {
           lastPingRef.current = { latest_id: data.latest_id, latest_updated: data.latest_updated }
-          loadList(searchRef.current)
+          loadList(searchRef.current, { mode: 'refresh' })
           // My chat has no inbound messages, so it never needs a refetch.
-          if (activeIdRef.current && activeIdRef.current !== 'self') loadChat(activeIdRef.current, false)
+          if (activeIdRef.current && activeIdRef.current !== 'self') loadChat(activeIdRef.current, false, 'refresh')
         }
       } catch {
         // Transient ping failure — ignore, the next tick retries.
@@ -787,6 +862,19 @@ export default function Conversations() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages, activeId])
+
+  // After older messages are prepended (scroll-up load), keep the view
+  // steady: shift the scroll down by exactly the height of the rows that
+  // were added above, so the message the user was reading stays put.
+  // Runs after the auto-scroll effect above; it is a no-op unless a
+  // prepend set pendingScrollAdjustRef (new arrivals never set it).
+  useEffect(() => {
+    const adj = pendingScrollAdjustRef.current
+    const el = messagesScrollRef.current
+    if (!adj || !el) return
+    pendingScrollAdjustRef.current = null
+    el.scrollTop = el.scrollHeight - adj.oldHeight + adj.oldTop
+  }, [messages])
 
   // The 24h window guard: a free-form message (text, media, voice,
   // location, contact) only reaches the customer while the window is
@@ -1380,6 +1468,10 @@ export default function Conversations() {
     const el = messagesScrollRef.current
     if (!el) return
     setIsAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight <= 40)
+    // Near the top: load older messages (infinite scroll up).
+    if (el.scrollTop < 120 && activeCustomer && !loadingChat) {
+      loadChat(activeId, false, 'older')
+    }
   }
 
   const scrollToBottom = () => {
@@ -1393,6 +1485,9 @@ export default function Conversations() {
     setActiveId(null)
     setActiveCustomer(null)
     setMessages([])
+    msgHasMoreRef.current = true
+    msgLoadingMoreRef.current = false
+    pendingScrollAdjustRef.current = null
     setReplyingTo(null)
     setEditingMessage(null)
     setReply('')
@@ -1527,13 +1622,19 @@ export default function Conversations() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contactSearch, contactPickerOpen])
 
-  const filtered = customers.filter(
-    (c) =>
-      !search.trim() ||
-      c.name.includes(search) ||
-      (c.phone || '').includes(search) ||
-      (c.username || '').includes(search),
-  )
+  // Client-side filter while typing (the server already searched, this
+  // just hides stale rows until the debounced search returns). Compared
+  // case-insensitively, like the server's LIKE, so a server match is
+  // never hidden here.
+  const filtered = customers.filter((c) => {
+    const q = search.trim().toLowerCase()
+    if (!q) return true
+    return (
+      (c.name || '').toLowerCase().includes(q) ||
+      (c.phone || '').includes(q) ||
+      (c.username || '').toLowerCase().includes(q)
+    )
+  })
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -1588,7 +1689,7 @@ export default function Conversations() {
           ) : filtered.length === 0 ? (
             <EmptyState title="لا توجد محادثات" subtitle="ستظهر هنا المحادثات عندما يراسلك العملاء أو بعد أول إرسال." />
           ) : (
-            <ul className="thin-scroll min-h-0 flex-1 divide-y divide-stone-50 overflow-y-auto">
+            <ul ref={listScrollRef} onScroll={handleListScroll} className="thin-scroll min-h-0 flex-1 divide-y divide-stone-50 overflow-y-auto">
               {filtered.map((customer) => {
                 const last = customer.messages?.[0]
                 return (
@@ -1635,6 +1736,11 @@ export default function Conversations() {
                   </li>
                 )
               })}
+              {listLoadingMore && (
+                <li className="flex justify-center py-3">
+                  <Spinner />
+                </li>
+              )}
             </ul>
           )}
         </div>
@@ -1713,11 +1819,16 @@ export default function Conversations() {
                   onScroll={handleMessagesScroll}
                   className="thin-scroll absolute inset-0 space-y-3 overflow-y-auto bg-[#f0ebe3] p-4"
                 >
-                {loadingChat ? (
-                  <LoadingState />
-                ) : messages.length === 0 ? (
-                  <p className="py-10 text-center text-sm text-stone-600">لا توجد رسائل بعد.</p>
-                ) : (
+                  {msgLoadingMore && (
+                    <div className="flex justify-center py-2">
+                      <Spinner />
+                    </div>
+                  )}
+                  {loadingChat ? (
+                    <LoadingState />
+                  ) : messages.length === 0 ? (
+                    <p className="py-10 text-center text-sm text-stone-600">لا توجد رسائل بعد.</p>
+                  ) : (
                   messages.map((message) => {
                     const out = message.direction === 'out'
                     const menuOpen = openMenuId === message.id

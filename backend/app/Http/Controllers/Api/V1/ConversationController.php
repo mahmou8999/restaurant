@@ -14,7 +14,16 @@ use RuntimeException;
 
 class ConversationController extends Controller
 {
-    /** Customers ordered by most recent message. */
+    /**
+     * Customers ordered by most recent message — PAGINATED (30 per page)
+     * with a slim payload. The list used to return EVERY customer with a
+     * chat (435 rows, ~505 KB) in one response and the frontend re-fetched
+     * it in full on every ping change, which is what made the app feel
+     * heavy on a slow connection. Now the frontend loads one page and
+     * appends the next when the user scrolls to the bottom. The sort is
+     * done in SQL (by the latest message time) so pagination is correct;
+     * only the columns the list actually shows are selected.
+     */
     public function index(Request $request)
     {
         // The list is normally only customers who already have a chat.
@@ -22,8 +31,11 @@ class ConversationController extends Controller
         // with no messages yet — so the user can find any account by name
         // or number and open its chat (like searching contacts in WhatsApp).
         $search = $request->query('search');
+        $perPage = max(1, min((int) $request->query('per_page', 30), 100));
         $query = Customer::query()
-            ->with(['messages' => fn ($q) => $q->latest()->take(1)]);
+            ->select(['id', 'name', 'phone', 'username', 'last_read_at'])
+            ->withMax('messages', 'created_at')
+            ->with(['messages' => fn ($q) => $q->latest()->take(1)->select(['id', 'customer_id', 'type', 'body', 'created_at', 'direction', 'status'])]);
         if ($search) {
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
@@ -33,12 +45,13 @@ class ConversationController extends Controller
         } else {
             $query->whereHas('messages');
         }
+        // Most recent message first; customers with no messages (search
+        // only) sort last (MySQL puts NULLs last on DESC).
+        $query->orderByDesc('messages_max_created_at');
 
-        $customers = $query->get()->sortByDesc(
-            fn ($customer) => optional($customer->messages->first())->created_at
-        )->values();
+        $customers = $query->paginate($perPage);
 
-        // Unread counts — one grouped query for all listed customers:
+        // Unread counts — one grouped query for this page only:
         // inbound messages newer than the last time the user opened that
         // chat (last_read_at), or ALL inbound messages when the chat was
         // never opened (last_read_at is null).
@@ -77,18 +90,39 @@ class ConversationController extends Controller
         ]);
     }
 
-    public function show(Customer $customer)
+    /**
+     * One chat — latest 50 messages first (the chat opens at the bottom,
+     * like WhatsApp). Older messages load on scroll-up via
+     * ?before_id=<id> (a cursor, not a page number — page numbers would
+     * shift as new messages arrive). Returned chronological (oldest first
+     * within the page) so the frontend renders them in order; has_more
+     * tells it whether an older page exists. Previously this returned
+     * the OLDEST 100 messages in one go, so a long chat never showed its
+     * newest messages and the whole block re-rendered on every refetch.
+     */
+    public function show(Customer $customer, Request $request)
     {
         // Opening a chat marks it read: new messages arriving while the
         // chat is open are covered too, because the frontend refetches
         // the open chat on its ping while the tab is visible.
         $customer->update(['last_read_at' => now()]);
 
-        $messages = $customer->messages()->oldest()->paginate(100);
+        $query = $customer->messages()->orderByDesc('id');
+        if ($beforeId = (int) $request->query('before_id')) {
+            $query->where('id', '<', $beforeId);
+        }
+        // Fetch one extra to know whether an older page exists.
+        $page = $query->take(51)->get();
+        $hasMore = $page->count() > 50;
+        $messages = $page->take(50)->reverse()->values();
 
         return response()->json([
             'customer' => $customer,
-            'messages' => $messages,
+            'messages' => [
+                'data' => $messages,
+                'has_more' => $hasMore,
+                'oldest_id' => $messages->first()->id ?? null,
+            ],
             // Free-form messages only reach the customer inside the 24h
             // window; the chat shows an alert when it has closed.
             'window_open' => $this->windowOpen($customer),
