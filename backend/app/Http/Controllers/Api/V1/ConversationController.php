@@ -152,12 +152,16 @@ class ConversationController extends Controller
             // Re-encoding with a fixed bitrate + voip application normalises
             // the stream and delivers reliably.
             //
-            // The MediaRecorder's WebM carries a slightly negative start
-            // time, which ffmpeg copies into the OGG (start_time -0.0005).
-            // Meta's media scrutiny rejects such a file with 131053
-            // ("Media file scrutiny failed") — every app-recorded voice
-            // note failed this way while a clean tone delivered. So the
-            // timestamps are shifted to start at zero.
+            // The conversion is TWO steps (WebM -> WAV -> OGG/MP3), not
+            // one. The MediaRecorder's WebM carries a negative start time
+            // (a real app recording measured -0.0735s), which a single
+            // ffmpeg pass copies into the OGG — and Meta's media scrutiny
+            // rejects such a file with 131053 ("Media file scrutiny
+            // failed"). A single-pass '-avoid_negative_ts make_zero' did
+            // NOT fix a real app recording (it only fixed clean test
+            // files). Decoding to raw WAV first throws away ALL timestamp
+            // information, so the Opus/MP3 encode starts cleanly at zero
+            // and Meta accepts it.
             //
             // Exception: to a BSUID-only customer (username, no phone number)
             // Meta's media scrutiny rejects OGG/Opus with error 131053
@@ -166,16 +170,23 @@ class ConversationController extends Controller
             // (the native WhatsApp voice-note format).
             $mimeType = mime_content_type($fullPath) ?: '';
             if (in_array($mimeType, ['video/webm', 'audio/webm'], true)) {
+                $wavPath = $fullPath.'.wav';
+                $decode = Process::run(['ffmpeg', '-y', '-v', 'error', '-i', $fullPath, $wavPath]);
+                if (! $decode->successful() || ! is_file($wavPath)) {
+                    Storage::disk('local')->delete($path);
+                    throw new RuntimeException('تعذّر تحويل التسجيل الصوتي. حاول مرة أخرى.');
+                }
                 if ($customer->phone) {
                     $convertedPath = $fullPath.'.ogg';
                     $convertedStoragePath = $path.'.ogg';
-                    $ffmpegArgs = ['ffmpeg', '-y', '-i', $fullPath, '-c:a', 'libopus', '-b:a', '32k', '-ar', '48000', '-ac', '1', '-application', 'voip', '-avoid_negative_ts', 'make_zero', $convertedPath];
+                    $ffmpegArgs = ['ffmpeg', '-y', '-v', 'error', '-i', $wavPath, '-c:a', 'libopus', '-b:a', '32k', '-ar', '48000', '-ac', '1', '-application', 'voip', $convertedPath];
                 } else {
                     $convertedPath = $fullPath.'.mp3';
                     $convertedStoragePath = $path.'.mp3';
-                    $ffmpegArgs = ['ffmpeg', '-y', '-i', $fullPath, '-c:a', 'libmp3lame', '-b:a', '64k', '-ar', '44100', '-ac', '1', '-avoid_negative_ts', 'make_zero', $convertedPath];
+                    $ffmpegArgs = ['ffmpeg', '-y', '-v', 'error', '-i', $wavPath, '-c:a', 'libmp3lame', '-b:a', '64k', '-ar', '44100', '-ac', '1', $convertedPath];
                 }
                 $result = Process::run($ffmpegArgs);
+                @unlink($wavPath);
                 if ($result->successful() && is_file($convertedPath)) {
                     Storage::disk('local')->delete($path);
                     $path = $convertedStoragePath;
