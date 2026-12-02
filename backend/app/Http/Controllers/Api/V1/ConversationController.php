@@ -152,6 +152,13 @@ class ConversationController extends Controller
             // Re-encoding with a fixed bitrate + voip application normalises
             // the stream and delivers reliably.
             //
+            // The MediaRecorder's WebM carries a slightly negative start
+            // time, which ffmpeg copies into the OGG (start_time -0.0005).
+            // Meta's media scrutiny rejects such a file with 131053
+            // ("Media file scrutiny failed") — every app-recorded voice
+            // note failed this way while a clean tone delivered. So the
+            // timestamps are shifted to start at zero.
+            //
             // Exception: to a BSUID-only customer (username, no phone number)
             // Meta's media scrutiny rejects OGG/Opus with error 131053
             // ("Media file scrutiny failed"), while MP3 delivers fine. So
@@ -162,11 +169,11 @@ class ConversationController extends Controller
                 if ($customer->phone) {
                     $convertedPath = $fullPath.'.ogg';
                     $convertedStoragePath = $path.'.ogg';
-                    $ffmpegArgs = ['ffmpeg', '-y', '-i', $fullPath, '-c:a', 'libopus', '-b:a', '32k', '-ar', '48000', '-ac', '1', '-application', 'voip', $convertedPath];
+                    $ffmpegArgs = ['ffmpeg', '-y', '-i', $fullPath, '-c:a', 'libopus', '-b:a', '32k', '-ar', '48000', '-ac', '1', '-application', 'voip', '-avoid_negative_ts', 'make_zero', $convertedPath];
                 } else {
                     $convertedPath = $fullPath.'.mp3';
                     $convertedStoragePath = $path.'.mp3';
-                    $ffmpegArgs = ['ffmpeg', '-y', '-i', $fullPath, '-c:a', 'libmp3lame', '-b:a', '64k', '-ar', '44100', '-ac', '1', $convertedPath];
+                    $ffmpegArgs = ['ffmpeg', '-y', '-i', $fullPath, '-c:a', 'libmp3lame', '-b:a', '64k', '-ar', '44100', '-ac', '1', '-avoid_negative_ts', 'make_zero', $convertedPath];
                 }
                 $result = Process::run($ffmpegArgs);
                 if ($result->successful() && is_file($convertedPath)) {
