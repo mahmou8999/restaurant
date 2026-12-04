@@ -46,13 +46,16 @@ class TemplateController extends Controller
                 'regex:/^[a-z0-9_]+$/',
             ],
             'language' => ['nullable', 'string', 'max:5'],
+            'category' => ['nullable', 'string', 'in:utility,marketing'],
             'body' => ['required', 'string'],
         ], [
             'meta_template_name.regex' => 'اسم قالب Meta يجب أن يحتوي أحرفاً إنجليزية صغيرة وأرقاماً وشرطة سفلية فقط.',
         ]);
         $data['language'] = $data['language'] ?? 'ar';
-        // Utility only — this system never sends marketing templates.
-        $data['category'] = 'utility';
+        // Category comes from the request; marketing templates (price list,
+        // offers) are submitted as marketing — Meta re-classifies them
+        // anyway, and submitting the honest category avoids a mismatch.
+        $data['category'] = $data['category'] ?? 'utility';
 
         $result = $this->submitToMeta($data);
         if ($result instanceof \Illuminate\Http\JsonResponse) {
