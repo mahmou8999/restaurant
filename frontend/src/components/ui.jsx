@@ -1,5 +1,5 @@
-import { forwardRef } from 'react'
-import { FiInbox } from 'react-icons/fi'
+import { forwardRef, useEffect, useState } from 'react'
+import { FiCheckCircle, FiInbox } from 'react-icons/fi'
 
 export function Card({ className = '', children }) {
   return (
@@ -190,6 +190,43 @@ export function Modal({ open, onClose, title, children, wide }) {
           </button>
         </div>
         <div className="max-h-[75vh] overflow-y-auto p-5 thin-scroll">{children}</div>
+      </div>
+    </div>
+  )
+}
+
+// App-wide toast host (mounted once in App). Listens for 'wassal-toast'
+// events from lib/toast.js showToast() and shows a short pill at the
+// bottom of the screen — above the mobile bottom nav.
+export function ToastHost() {
+  const [toast, setToast] = useState(null)
+
+  useEffect(() => {
+    let timer = null
+    const onToast = (e) => {
+      const text = e.detail?.text
+      if (!text) return
+      setToast({ text, key: Date.now() })
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(() => setToast(null), 4000)
+    }
+    window.addEventListener('wassal-toast', onToast)
+    return () => {
+      window.removeEventListener('wassal-toast', onToast)
+      if (timer) clearTimeout(timer)
+    }
+  }, [])
+
+  if (!toast) return null
+  return (
+    <div
+      key={toast.key}
+      className="fixed inset-x-0 bottom-20 z-[60] flex justify-center px-4 md:bottom-6"
+      role="status"
+    >
+      <div className="flex max-w-md items-center gap-2 rounded-full bg-[#0c2a46] px-4 py-2.5 text-sm font-bold text-white shadow-pop">
+        <FiCheckCircle size={16} className="shrink-0 text-emerald-300" />
+        <span className="min-w-0">{toast.text}</span>
       </div>
     </div>
   )

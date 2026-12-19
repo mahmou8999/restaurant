@@ -16,6 +16,7 @@ import {
   PageHeader,
   Spinner,
 } from '../components/ui'
+import TemplateHeader from '../components/TemplateHeader'
 
 // Must match SendBatchMessage::AUTO_CUSTOMER_NAME on the backend: the value
 // the Send page sends for the name variable when "each customer's own name"
@@ -32,6 +33,9 @@ export default function Send() {
   const [error, setError] = useState('')
   const [selectedTemplate, setSelectedTemplate] = useState(null)
   const [variables, setVariables] = useState({})
+  // Value for a text header's {{1}} variable (may hold the auto-name
+  // sentinel, like the body name variable).
+  const [headerVariable, setHeaderVariable] = useState('')
   const [selectedIds, setSelectedIds] = useState(new Set())
   const [selectAll, setSelectAll] = useState(false)
   const [search, setSearch] = useState('')
@@ -101,7 +105,8 @@ export default function Send() {
       .then((tRes) => {
         // Only Meta-approved templates can be sent; the rest are shown
         // below as disabled with their approval status.
-        const all = listOf(payloadOf(tRes))
+        // Templates deleted on Meta never show anywhere.
+        const all = listOf(payloadOf(tRes)).filter((t) => t.status !== 'deleted')
         const tList = all.filter((t) => t.status === 'approved')
         setTemplates(tList)
         setPendingTemplates(all.filter((t) => t.status !== 'approved'))
@@ -193,12 +198,17 @@ export default function Send() {
         return
       }
     }
+    if (selectedTemplate.header_has_variable && !headerVariable.trim()) {
+      setError('أدخل قيمة متغير الهيدر {{1}} قبل الإرسال.')
+      return
+    }
     setError('')
     setSending(true)
     try {
       const res = await api.post('/sends', {
         template_id: selectedTemplate.id,
         variables,
+        header_variable: selectedTemplate.header_has_variable ? headerVariable : undefined,
         all: selectAll,
         customer_ids: selectAll ? undefined : [...selectedIds],
       })
@@ -247,6 +257,7 @@ export default function Send() {
                   onClick={() => {
                     setSelectedTemplate(template)
                     setVariables({})
+                    setHeaderVariable('')
                   }}
                   className={`rounded-3xl border-2 p-4 text-right transition-all ${
                     selectedTemplate?.id === template.id
@@ -256,11 +267,12 @@ export default function Send() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="min-w-0 truncate font-bold text-stone-900">{template.name}</span>
-                    <Badge color="blue">خدمية</Badge>
+                    <Badge color="blue">{template.category === 'marketing' ? 'تسويقية' : 'خدمية'}</Badge>
                   </div>
-                  <p className="mt-2 text-sm leading-relaxed text-stone-600">
+                  <div className="mt-2 text-sm leading-relaxed text-stone-600">
+                    <TemplateHeader template={template} />
                     <span dangerouslySetInnerHTML={{ __html: highlightVariables(template.body) }} />
-                  </p>
+                  </div>
                 </button>
               ))}
             </div>
@@ -297,10 +309,38 @@ export default function Send() {
           )}
 
           {/* Step 2: variables */}
-          {selectedTemplate && templateVariables.length > 0 && (
+          {selectedTemplate && (templateVariables.length > 0 || selectedTemplate.header_has_variable) && (
             <Card>
               <CardHeader title="2 — بيانات الرسالة" subtitle={`املأ متغيرات قالب «${selectedTemplate.name}»`} />
               <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2">
+                {selectedTemplate.header_has_variable && (
+                  <div>
+                    <Label>
+                      متغير الهيدر <span className="text-amber-600" dir="ltr">{'{{1}}'}</span>
+                    </Label>
+                    <Input
+                      value={headerVariable === AUTO_CUSTOMER_NAME ? '' : headerVariable}
+                      onChange={(e) => setHeaderVariable(e.target.value)}
+                      placeholder={
+                        headerVariable === AUTO_CUSTOMER_NAME
+                          ? 'سيُملأ اسم كل عميل تلقائياً'
+                          : 'قيمة متغير الهيدر'
+                      }
+                      disabled={headerVariable === AUTO_CUSTOMER_NAME}
+                    />
+                    <label className="mt-2 flex cursor-pointer items-center gap-2 text-sm text-stone-600">
+                      <input
+                        type="checkbox"
+                        checked={headerVariable === AUTO_CUSTOMER_NAME}
+                        onChange={(e) =>
+                          setHeaderVariable(e.target.checked ? AUTO_CUSTOMER_NAME : '')
+                        }
+                        className="h-4 w-4 accent-brand-600"
+                      />
+                      اسم كل عميل تلقائياً (من الاسم المسجل عنده)
+                    </label>
+                  </div>
+                )}
                 {templateVariables.map((v, i) => (
                   <div key={v}>
                     <Label>

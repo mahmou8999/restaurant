@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { FiDownload, FiUpload } from 'react-icons/fi'
+import { FiDownload, FiRefreshCw, FiUpload } from 'react-icons/fi'
 import api, { errorMessage, listOf, payloadOf } from '../lib/api'
+import { contactsSyncAvailable, syncContactsNow } from '../lib/contactsSync'
 import { formatNumber } from '../lib/format'
 import {
   Alert,
@@ -30,6 +31,7 @@ export default function Customers() {
   const [form, setForm] = useState(emptyForm)
   const [saving, setSaving] = useState(false)
   const [importing, setImporting] = useState(false)
+  const [syncingContacts, setSyncingContacts] = useState(false)
   const fileRef = useRef(null)
 
   const load = async (page = 1, q = search) => {
@@ -153,6 +155,26 @@ export default function Customers() {
     }
   }
 
+  // Phone-contacts sync (Android app): saved contact names replace the
+  // names in the system, and new numbers are added as customers.
+  const syncContacts = async () => {
+    setSyncingContacts(true)
+    setError('')
+    try {
+      const counts = await syncContactsNow()
+      if (counts) {
+        setNotice(
+          `تمت مزامنة جهات الاتصال: أُضيف ${counts.created} عميل، وحُدّث اسم ${counts.updated}، وتُخطّي ${counts.skipped}.`,
+        )
+        load(1)
+      }
+    } catch (err) {
+      setError(err?.message || errorMessage(err))
+    } finally {
+      setSyncingContacts(false)
+    }
+  }
+
   const downloadXlsx = async (url, filename) => {
     const res = await api.get(url, { responseType: 'blob' })
     const link = window.URL.createObjectURL(new Blob([res.data]))
@@ -186,10 +208,24 @@ export default function Customers() {
               {importing ? <Spinner className="h-4 w-4" /> : <><FiUpload size={16} /> استيراد</>}
             </Button>
             <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv,.ods,.txt" className="hidden" onChange={importFile} />
+            {contactsSyncAvailable() ? (
+              <Button variant="secondary" onClick={syncContacts} disabled={syncingContacts}>
+                {syncingContacts ? <Spinner className="h-4 w-4" /> : <><FiRefreshCw size={16} /> مزامنة جهات الاتصال</>}
+              </Button>
+            ) : (
+              <Button variant="secondary" disabled title="مزامنة جهات الاتصال تعمل من تطبيق الأندرويد فقط">
+                <FiRefreshCw size={16} /> مزامنة جهات الاتصال
+              </Button>
+            )}
             <Button onClick={openAdd}>+ إضافة عميل</Button>
           </div>
         }
       />
+      {!contactsSyncAvailable() && (
+        <p className="-mt-3 mb-4 text-sm text-stone-500">
+          مزامنة جهات الاتصال من التليفون تعمل من تطبيق الأندرويد فقط — افتح التطبيق ودوس «مزامنة جهات الاتصال» في صفحة العملاء.
+        </p>
+      )}
 
       {notice && (
         <div className="mb-4">

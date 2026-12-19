@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { FiRefreshCw, FiSend } from 'react-icons/fi'
 import api, { errorMessage, listOf, payloadOf } from '../lib/api'
 import { highlightVariables } from '../lib/format'
-import { Alert, Badge, Button, Card, EmptyState, Input, Label, LoadingState, PageHeader } from '../components/ui'
+import { Alert, Badge, Button, Card, EmptyState, Input, Label, LoadingState, PageHeader, Select } from '../components/ui'
+import TemplateHeader from '../components/TemplateHeader'
 
 const STATUS_META = {
   draft: { label: 'مسودة', color: 'stone' },
@@ -25,13 +26,29 @@ export default function Templates() {
   const [name, setName] = useState('')
   const [metaName, setMetaName] = useState('')
   const [body, setBody] = useState('')
+  // Optional header (exactly one, Meta's rule): '' none, 'text' (one
+  // {{1}} variable max), 'image' or 'video' (uploaded file).
+  const [headerType, setHeaderType] = useState('')
+  const [headerText, setHeaderText] = useState('')
+  const [headerFile, setHeaderFile] = useState(null)
+  const [headerPreview, setHeaderPreview] = useState('')
   const [formError, setFormError] = useState('')
   const [creating, setCreating] = useState(false)
+
+  const pickHeaderFile = (file) => {
+    setHeaderFile(file || null)
+    setHeaderPreview((prev) => {
+      if (prev) window.URL.revokeObjectURL(prev)
+      return file ? window.URL.createObjectURL(file) : ''
+    })
+  }
 
   const load = () => {
     api
       .get('/templates')
-      .then((res) => setTemplates(listOf(payloadOf(res))))
+      // Templates deleted on Meta never show (the backend excludes
+      // them too — this is a belt-and-braces guard).
+      .then((res) => setTemplates(listOf(payloadOf(res)).filter((t) => t.status !== 'deleted')))
       .catch((err) => setError(errorMessage(err)))
       .finally(() => setLoading(false))
   }
@@ -53,20 +70,38 @@ export default function Templates() {
       setFormError('اسم قالب Meta يجب أن يحتوي أحرفاً إنجليزية صغيرة وأرقاماً وشرطة سفلية فقط (بدون مسافات).')
       return
     }
+    if (headerType === 'text' && !headerText.trim()) {
+      setFormError('اكتب نص الهيدر.')
+      return
+    }
+    if ((headerType === 'image' || headerType === 'video') && !headerFile) {
+      setFormError(headerType === 'image' ? 'اختر صورة الهيدر.' : 'اختر فيديو الهيدر.')
+      return
+    }
     setCreating(true)
     try {
-      const res = await api.post('/templates', {
-        name: name.trim(),
-        meta_template_name: metaName.trim(),
-        body: body.trim(),
-        language: 'ar',
-        category: 'utility',
+      const formData = new FormData()
+      formData.append('name', name.trim())
+      formData.append('meta_template_name', metaName.trim())
+      formData.append('body', body.trim())
+      formData.append('language', 'ar')
+      formData.append('category', 'utility')
+      if (headerType) formData.append('header_type', headerType)
+      if (headerType === 'text') formData.append('header_text', headerText.trim())
+      if ((headerType === 'image' || headerType === 'video') && headerFile) {
+        formData.append('header_file', headerFile)
+      }
+      const res = await api.post('/templates', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
       })
       const created = payloadOf(res)
       setTemplates((prev) => [created, ...prev])
       setName('')
       setMetaName('')
       setBody('')
+      setHeaderType('')
+      setHeaderText('')
+      pickHeaderFile(null)
       setShowForm(false)
       setNotice(`تم إرسال القالب «${created.name}» إلى Meta وهو الآن في انتظار الموافقة.`)
     } catch (err) {
@@ -168,6 +203,61 @@ export default function Templates() {
                 الفئة: خدمية (Utility) — اللغة: العربية. لا يمكن إنشاء قوالب تسويقية من هذا النظام.
               </p>
             </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <Label>الهيدر (اختياري — يظهر فوق نص القالب)</Label>
+                <Select value={headerType} onChange={(e) => setHeaderType(e.target.value)}>
+                  <option value="">بدون هيدر</option>
+                  <option value="text">هيدر نص</option>
+                  <option value="image">هيدر صورة</option>
+                  <option value="video">هيدر فيديو</option>
+                </Select>
+                <p className="mt-1 text-sm text-stone-500">
+                  ميتا تسمح بهيدر واحد فقط: يا نص، يا صورة، يا فيديو.
+                </p>
+              </div>
+              {headerType === 'text' && (
+                <div>
+                  <Label>نص الهيدر (٦٠ حرفاً كحد أقصى، متغير واحد {'{{1}}'} اختياري)</Label>
+                  <Input
+                    value={headerText}
+                    onChange={(e) => setHeaderText(e.target.value)}
+                    maxLength={60}
+                    placeholder="مثال: أهلاً {{1}}"
+                  />
+                </div>
+              )}
+              {(headerType === 'image' || headerType === 'video') && (
+                <div>
+                  <Label>{headerType === 'image' ? 'صورة الهيدر (JPEG أو PNG، حتى 5 ميجا)' : 'فيديو الهيدر (MP4، حتى 16 ميجا)'}</Label>
+                  <input
+                    type="file"
+                    accept={headerType === 'image' ? 'image/jpeg,image/png' : 'video/mp4'}
+                    onChange={(e) => pickHeaderFile(e.target.files?.[0])}
+                    className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
+                  />
+                </div>
+              )}
+            </div>
+            {(headerType || body.trim()) && (
+              <div>
+                <Label>معاينة القالب كما سيُرسل إلى Meta بالضبط</Label>
+                <div className="rounded-2xl bg-sand/70 px-4 py-3 text-sm leading-relaxed text-stone-700">
+                  {headerType === 'text' && headerText.trim() && (
+                    <p className="mb-1.5 font-extrabold text-stone-900">
+                      <span dangerouslySetInnerHTML={{ __html: highlightVariables(headerText.trim()) }} />
+                    </p>
+                  )}
+                  {headerType === 'image' && headerPreview && (
+                    <img src={headerPreview} alt="صورة الهيدر" className="mb-2 max-h-56 w-full rounded-xl object-cover" />
+                  )}
+                  {headerType === 'video' && headerPreview && (
+                    <video controls src={headerPreview} className="mb-2 max-h-56 w-full rounded-xl object-cover" />
+                  )}
+                  <span dangerouslySetInnerHTML={{ __html: highlightVariables(body.trim()) }} />
+                </div>
+              </div>
+            )}
             {formError && <Alert>{formError}</Alert>}
             <Button type="submit" disabled={creating} className="w-full sm:w-auto">
               {creating ? 'جاري الإرسال إلى Meta...' : 'حفظ وإرسال إلى Meta للاعتماد'}
@@ -195,12 +285,13 @@ export default function Templates() {
                     </p>
                   </div>
                   <div className="flex shrink-0 gap-1.5">
-                    <Badge color="blue">{template.category === 'utility' ? 'خدمية' : template.category}</Badge>
+                    <Badge color="blue">{template.category === 'marketing' ? 'تسويقية' : 'خدمية'}</Badge>
                     <Badge color={status.color}>{status.label}</Badge>
                   </div>
                 </div>
 
                 <div className="mt-4 flex-1 rounded-2xl bg-sand/70 px-4 py-3 text-sm leading-relaxed text-stone-700">
+                  <TemplateHeader template={template} />
                   <span dangerouslySetInnerHTML={{ __html: highlightVariables(template.body) }} />
                 </div>
 

@@ -325,6 +325,11 @@ class MetaWebhookController extends Controller
                 $fcm->sendToUser($userId, $title, $preview, [
                     'customer_id' => (string) $customer->id,
                     'type' => 'new_message',
+                    // Duplicated in data so the app can show its own
+                    // notification while it is in the foreground (where
+                    // Android does not display the FCM notification).
+                    'title' => $title,
+                    'body' => $preview,
                 ]);
             }
         } catch (\Throwable $e) {

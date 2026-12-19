@@ -228,6 +228,85 @@ class CustomerController extends Controller
         ]);
     }
 
+    /**
+     * Sync the phone's contacts (sent by the Android app) into customers.
+     * A number that already exists gets the name it is saved under on the
+     * phone; an unknown valid number becomes a new customer with the same
+     * defaults as a spreadsheet import. Consent is never touched: an
+     * existing opt-out (consent_revoked_at) stays revoked, and syncing a
+     * contact never re-subscribes anyone.
+     */
+    public function syncContacts(Request $request)
+    {
+        $data = $request->validate([
+            'contacts' => ['required', 'array', 'max:5000'],
+            'contacts.*.name' => ['nullable', 'string', 'max:255'],
+            'contacts.*.phone' => ['required', 'string', 'max:32'],
+        ]);
+
+        // Normalize + dedupe the payload first (a contact saved twice, or
+        // with two numbers, must not create duplicates). Keep the first
+        // real name seen for each number.
+        $byPhone = [];
+        $skipped = 0;
+        foreach ($data['contacts'] as $contact) {
+            $phone = $this->normalizePhone((string) $contact['phone']);
+            if (! preg_match('/^\+\d{7,15}$/', $phone)) {
+                $skipped++;
+                continue;
+            }
+            $name = trim((string) ($contact['name'] ?? ''));
+            if (isset($byPhone[$phone])) {
+                if ($byPhone[$phone] === '' && $name !== '') {
+                    $byPhone[$phone] = $name;
+                }
+                $skipped++;
+                continue;
+            }
+            $byPhone[$phone] = $name;
+        }
+
+        $existing = Customer::whereIn('phone', array_keys($byPhone))
+            ->get()
+            ->keyBy('phone');
+
+        $created = 0;
+        $updated = 0;
+        foreach ($byPhone as $phone => $name) {
+            $customer = $existing->get($phone);
+            if ($customer) {
+                // The name saved on the phone wins — but never overwrite
+                // with an empty or auto-placeholder name.
+                if ($name !== '' && ! $this->isAutoName($name, $customer) && $customer->name !== $name) {
+                    $customer->update(['name' => $name]);
+                    $updated++;
+                }
+                continue;
+            }
+            Customer::create([
+                'name' => $name !== '' ? $name : 'عميل '.$phone,
+                'phone' => $phone,
+                'marketing_consent_at' => now(),
+            ]);
+            $created++;
+        }
+
+        return response()->json([
+            'created' => $created,
+            'updated' => $updated,
+            'skipped' => $skipped,
+            'message' => "تمت مزامنة جهات الاتصال: أُضيف {$created}، وحُدّث {$updated}، وتُخطّي {$skipped}.",
+        ]);
+    }
+
+    /** Auto-generated placeholder names never count as a saved name. */
+    private function isAutoName(string $name, ?Customer $customer = null): bool
+    {
+        return $name === 'مستخدم واتساب'
+            || str_starts_with($name, 'عميل ')
+            || ($customer?->username && $name === '@'.$customer->username);
+    }
+
     /** Export all customers on the system as an xlsx file. */
     public function export()
     {

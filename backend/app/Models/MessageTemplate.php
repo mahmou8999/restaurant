@@ -9,8 +9,17 @@ class MessageTemplate extends Model
 {
     protected $fillable = [
         'name', 'meta_template_name', 'meta_template_id', 'language', 'category', 'body',
+        'header_type', 'header_text', 'header_media_path', 'header_media_handle',
+        'header_media_id', 'header_media_id_at',
         'status', 'rejection_reason',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'header_media_id_at' => 'datetime',
+        ];
+    }
 
     /** Only Meta-approved templates may be sent. */
     public function isApproved(): bool
@@ -29,6 +38,25 @@ class MessageTemplate extends Model
     public function variableCount(): int
     {
         return count($this->variables());
+    }
+
+    /** Header kind: null (none), 'text', 'image', or 'video'. */
+    public function hasHeader(): bool
+    {
+        return in_array($this->header_type, ['text', 'image', 'video'], true);
+    }
+
+    public function hasMediaHeader(): bool
+    {
+        return in_array($this->header_type, ['image', 'video'], true);
+    }
+
+    /** A text header may carry one {{1}} variable. */
+    public function headerHasVariable(): bool
+    {
+        return $this->header_type === 'text'
+            && $this->header_text !== null
+            && str_contains($this->header_text, '{{1}}');
     }
 
     public function sendBatches(): HasMany

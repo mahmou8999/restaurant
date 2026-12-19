@@ -32,6 +32,8 @@ Route::prefix('v1')->group(function () {
         Route::get('customers/export', [CustomerController::class, 'export']);
         Route::get('customers/export-template', [CustomerController::class, 'exportTemplate']);
         Route::post('customers/import', [CustomerController::class, 'import']);
+        // Phone-contacts sync from the Android app (names + new numbers).
+        Route::post('customers/sync-contacts', [CustomerController::class, 'syncContacts']);
         Route::post('customers/{customer}/consent', [CustomerController::class, 'consent']);
         Route::apiResource('customers', CustomerController::class);
         Route::get('customers/{customer}/messages', [CustomerController::class, 'messages']);
@@ -39,6 +41,9 @@ Route::prefix('v1')->group(function () {
         Route::apiResource('templates', TemplateController::class);
         Route::post('templates/{template}/submit', [TemplateController::class, 'submit']);
         Route::post('templates/{template}/sync', [TemplateController::class, 'sync']);
+        // Stored header image/video, for preview in the templates list
+        // and on the Send page.
+        Route::get('templates/{template}/header-media', [TemplateController::class, 'headerMedia']);
 
         Route::post('sends/preview', [SendController::class, 'preview']);
         Route::get('sends', [SendController::class, 'index']);
@@ -66,6 +71,8 @@ Route::prefix('v1')->group(function () {
         Route::post('self-chat/messages', [SelfChatController::class, 'store']);
         Route::delete('self-chat/messages', [SelfChatController::class, 'clear']);
         Route::delete('self-chat/messages/{message}', [SelfChatController::class, 'destroy']);
+        // Forward a my-chat note to a customer (the note stays saved).
+        Route::post('self-chat/messages/{message}/forward', [SelfChatController::class, 'forward']);
         Route::get('self-chat/media/{message}', [SelfChatController::class, 'media']);
 
         Route::get('settings/whatsapp', [SettingsController::class, 'whatsapp']);

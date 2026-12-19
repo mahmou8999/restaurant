@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Capacitor } from '@capacitor/core'
 import { Directory, Filesystem } from '@capacitor/filesystem'
 import { FileOpener } from '@capacitor-community/file-opener'
-import { FiAlertTriangle, FiArrowDown, FiArrowRight, FiCamera, FiCheck, FiCornerUpLeft, FiEdit, FiExternalLink, FiFile, FiImage, FiMapPin, FiMic, FiMoreHorizontal, FiPaperclip, FiPause, FiPhone, FiPlay, FiShare, FiSlash, FiTrash, FiTrash2, FiUser, FiX } from 'react-icons/fi'
+import { FiAlertCircle, FiAlertTriangle, FiArrowDown, FiArrowRight, FiCamera, FiCheck, FiCopy, FiCornerUpLeft, FiEdit, FiExternalLink, FiFile, FiImage, FiMapPin, FiMic, FiMoreHorizontal, FiPaperclip, FiPause, FiPhone, FiPlay, FiShare, FiSlash, FiTrash, FiTrash2, FiUser, FiX } from 'react-icons/fi'
 import api, { errorMessage, listOf, payloadOf } from '../lib/api'
+import { clearCustomerNotifications, setActiveChatCustomer } from '../push'
+import { showToast } from '../lib/toast'
 import { formatTime } from '../lib/format'
 import { Alert, Button, EmptyState, Input, LoadingState, Modal, Spinner, Textarea } from '../components/ui'
 
@@ -196,13 +198,14 @@ function CustomerAvatar({ name, id, size = 'md' }) {
   const first = clean.charAt(0)
   const isLetter = /[A-Za-z\u0600-\u06FF]/.test(first)
   const color = AVATAR_COLORS[Math.abs(id || 0) % AVATAR_COLORS.length]
-  const sizeClass = size === 'sm' ? 'h-9 w-9 text-sm' : 'h-10 w-10 text-base'
+  const sizeClass =
+    size === 'sm' ? 'h-9 w-9 text-sm' : size === 'lg' ? 'h-20 w-20 text-3xl' : 'h-10 w-10 text-base'
   return (
     <span
       className={`flex shrink-0 items-center justify-center rounded-full font-bold text-white ${color} ${sizeClass}`}
       aria-hidden="true"
     >
-      {isLetter ? first.toUpperCase() : <FiUser size={size === 'sm' ? 16 : 18} />}
+      {isLetter ? first.toUpperCase() : <FiUser size={size === 'sm' ? 16 : size === 'lg' ? 36 : 18} />}
     </span>
   )
 }
@@ -372,6 +375,51 @@ function ContactCard({ contact }) {
   )
 }
 
+// WhatsApp-style status ticks for an outbound message: single tick =
+// sent, double gray = delivered, double blue = read, red mark = failed.
+// Used in the bubble footer and before the list's last-message preview.
+function StatusTicks({ status, size = 13 }) {
+  if (status === 'failed') {
+    return <FiAlertCircle size={size} className="shrink-0 text-red-500" aria-label="فشل الإرسال" />
+  }
+  if (status === 'read') {
+    return (
+      <span className="flex shrink-0 items-center text-sky-500" aria-label="تمت القراءة">
+        <FiCheck size={size} />
+        <FiCheck size={size} className="-ms-1.5" />
+      </span>
+    )
+  }
+  if (status === 'delivered') {
+    return (
+      <span className="flex shrink-0 items-center" aria-label="تم التسليم">
+        <FiCheck size={size} />
+        <FiCheck size={size} className="-ms-1.5" />
+      </span>
+    )
+  }
+  return <FiCheck size={size} className="shrink-0" aria-label="تم الإرسال" />
+}
+
+// Day separators in the chat, like WhatsApp: a pill with "النهارده" /
+// "امبارح" / the date whenever the calendar day changes between
+// messages. Day boundaries are the viewer's local timezone — the same
+// basis the message times are displayed in.
+const dayKey = (value) => {
+  const d = new Date(value)
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+}
+
+const dayLabel = (value) => {
+  const d = new Date(value)
+  const today = new Date()
+  const yesterday = new Date(today)
+  yesterday.setDate(today.getDate() - 1)
+  if (dayKey(d) === dayKey(today)) return 'النهارده'
+  if (dayKey(d) === dayKey(yesterday)) return 'امبارح'
+  return d.toLocaleDateString('ar-EG', { day: 'numeric', month: 'long', year: 'numeric' })
+}
+
 // Everything inside one chat bubble: forwarded label, quoted reply,
 // media/location/text content, caption, time + read ticks + edited label.
 function MessageContent({ message }) {
@@ -391,7 +439,17 @@ function MessageContent({ message }) {
           <p className="line-clamp-2 whitespace-pre-wrap">{quoted}</p>
         </div>
       )}
-      {message.type === 'contact' ? (
+      {mp.header_text && (
+        <p className="mb-1 font-extrabold text-stone-900">{mp.header_text}</p>
+      )}
+      {message.type === 'template' && (message.media_type === 'image' || message.media_type === 'video') ? (
+        <>
+          <MediaAttachment message={{ ...message, type: message.media_type }} />
+          {message.body && (
+            <p className="mt-1.5 whitespace-pre-wrap leading-relaxed text-stone-800">{message.body}</p>
+          )}
+        </>
+      ) : message.type === 'contact' ? (
         <ContactCard contact={mp.contact} />
       ) : message.type === 'audio' ? (
         <VoiceNote messageId={message.id} label={message.body} localUrl={message.localUrl} selfChat={!!mp.self_chat} />
@@ -415,20 +473,10 @@ function MessageContent({ message }) {
       <p className="mt-1 flex items-center gap-0.5 text-left text-[11px] text-stone-500" dir="ltr">
         {formatTime(message.created_at)}
         {mp.edited && <span className="ms-1">• تم التعديل</span>}
-        {out && message.status === 'read' ? (
-          <span className="ms-1 flex items-center text-sky-500">
-            <FiCheck size={13} />
-            <FiCheck size={13} className="-ms-1.5" />
-          </span>
-        ) : out && message.status === 'delivered' ? (
+        {out && (
           <span className="ms-1 flex items-center">
-            <FiCheck size={13} />
-            <FiCheck size={13} className="-ms-1.5" />
+            <StatusTicks status={message.status} />
           </span>
-        ) : out ? (
-          <FiCheck size={13} className="ms-1" />
-        ) : (
-          ''
         )}
       </p>
     </>
@@ -495,6 +543,7 @@ export default function Conversations() {
   const [forwardCustomers, setForwardCustomers] = useState([])
   const [forwardLoading, setForwardLoading] = useState(false)
   const [forwardSending, setForwardSending] = useState(false)
+  const [forwardError, setForwardError] = useState('')
   // Send-a-contact picker: pick one of the system's customers to send as a
   // contact card (name + phone) in this chat.
   const [contactPickerOpen, setContactPickerOpen] = useState(false)
@@ -503,6 +552,8 @@ export default function Conversations() {
   const [contactLoading, setContactLoading] = useState(false)
   const [contactSending, setContactSending] = useState(false)
   const [success, setSuccess] = useState('')
+  // Customer profile view (WhatsApp-style), opened from the chat header.
+  const [profileOpen, setProfileOpen] = useState(false)
   const fileInputRef = useRef(null)
   const cameraInputRef = useRef(null)
   const galleryInputRef = useRef(null)
@@ -767,6 +818,15 @@ export default function Conversations() {
       if (showSpinner) setLoadingChat(false)
     }
   }
+
+  // Foreground-notification wiring (Android app): while a customer's
+  // chat is open, his tray notifications are cleared and no banner is
+  // shown for new messages from him — they appear in the open chat.
+  useEffect(() => {
+    setActiveChatCustomer(activeId)
+    if (activeId && activeId !== 'self') clearCustomerNotifications(activeId)
+  }, [activeId])
+  useEffect(() => () => setActiveChatCustomer(null), [])
 
   const lastPingRef = useRef(null)
   const activeIdRef = useRef(null)
@@ -1078,6 +1138,7 @@ export default function Conversations() {
   const openForward = (message) => {
     setOpenMenuId(null)
     setForwardSearch('')
+    setForwardError('')
     setForwardingMessage(message)
   }
 
@@ -1096,17 +1157,22 @@ export default function Conversations() {
   const doForward = async (target) => {
     if (!forwardingMessage || !activeId) return
     setForwardSending(true)
+    setForwardError('')
     try {
-      await api.post(`/conversations/${activeId}/messages/${forwardingMessage.id}/forward`, {
-        target_customer_id: target.id,
-      })
+      // From my chat the note stays saved; a copy goes to the customer.
+      const url = isSelfChat
+        ? `/self-chat/messages/${forwardingMessage.id}/forward`
+        : `/conversations/${activeId}/messages/${forwardingMessage.id}/forward`
+      await api.post(url, { target_customer_id: target.id })
       setForwardingMessage(null)
       setSuccess(`تمت إعادة توجيه الرسالة إلى ${displayName(target)}`)
       setTimeout(() => setSuccess(''), 5000)
       loadList()
     } catch (err) {
-      setError(errorMessage(err))
-      setForwardingMessage(null)
+      // Keep the picker open: the error (e.g. the customer's 24h window
+      // is closed) stays visible inside it and another customer can be
+      // chosen.
+      setForwardError(errorMessage(err))
     } finally {
       setForwardSending(false)
     }
@@ -1564,6 +1630,28 @@ export default function Conversations() {
     }
   }
 
+  // Copy the customer's number from his profile, with a toast.
+  const copyPhone = async (phone) => {
+    if (!phone) return
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(phone)
+      } else {
+        const ta = document.createElement('textarea')
+        ta.value = phone
+        ta.style.position = 'fixed'
+        ta.style.opacity = '0'
+        document.body.appendChild(ta)
+        ta.select()
+        document.execCommand('copy')
+        document.body.removeChild(ta)
+      }
+      showToast('تم نسخ الرقم')
+    } catch {
+      setError('تعذّر نسخ الرقم.')
+    }
+  }
+
   // Display-name priority for anyone who messages:
   // 1. the name you registered them with (a name you set yourself),
   // 2. otherwise their WhatsApp username (@username),
@@ -1728,11 +1816,12 @@ export default function Conversations() {
                             </span>
                           </span>
                           <span
-                            className={`mt-0.5 block truncate text-sm ${
+                            className={`mt-0.5 flex items-center gap-1 text-sm ${
                               customer.unread_count > 0 ? 'font-bold text-stone-900' : 'text-stone-600'
                             }`}
                           >
-                            {last?.body || '—'}
+                            {last?.direction === 'out' && <StatusTicks status={last.status} size={14} />}
+                            <span className="min-w-0 truncate">{last?.body || '—'}</span>
                           </span>
                           <span className="mt-0.5 block truncate text-xs text-stone-600" dir="ltr">
                             {displaySub(customer)}
@@ -1771,20 +1860,37 @@ export default function Conversations() {
                     <FiArrowRight size={22} />
                   </button>
                   {isSelfChat ? (
-                    <img
-                      src="/logo.jpg"
-                      alt="محادثتي"
-                      className="h-10 w-10 shrink-0 rounded-full object-cover ring-1 ring-stone-200"
-                    />
+                    <>
+                      <img
+                        src="/logo.jpg"
+                        alt="محادثتي"
+                        className="h-10 w-10 shrink-0 rounded-full object-cover ring-1 ring-stone-200"
+                      />
+                      <div className="min-w-0">
+                        <p className="truncate font-bold text-stone-900">{displayName(activeCustomer)}</p>
+                        <p className="truncate text-xs text-stone-600" dir="ltr">
+                          خاصة بك — لا تُرسل عبر واتساب
+                        </p>
+                      </div>
+                    </>
                   ) : (
-                    <CustomerAvatar name={displayName(activeCustomer)} id={activeCustomer.id} />
+                    <button
+                      type="button"
+                      onClick={() => setProfileOpen(true)}
+                      className="flex min-w-0 items-center gap-2 rounded-xl text-right transition-colors hover:bg-stone-50"
+                      title="عرض بروفايل العميل"
+                    >
+                      <CustomerAvatar name={displayName(activeCustomer)} id={activeCustomer.id} />
+                      <span className="min-w-0">
+                        <span className="block truncate font-bold text-stone-900">
+                          {displayName(activeCustomer)}
+                        </span>
+                        <span className="block truncate text-xs text-stone-600" dir="ltr">
+                          {displaySub(activeCustomer)}
+                        </span>
+                      </span>
+                    </button>
                   )}
-                  <div className="min-w-0">
-                    <p className="truncate font-bold text-stone-900">{displayName(activeCustomer)}</p>
-                    <p className="truncate text-xs text-stone-600" dir="ltr">
-                      {isSelfChat ? 'خاصة بك — لا تُرسل عبر واتساب' : displaySub(activeCustomer)}
-                    </p>
-                  </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
                   {activeCustomer.blocked && (
@@ -1836,8 +1942,10 @@ export default function Conversations() {
                   ) : messages.length === 0 ? (
                     <p className="py-10 text-center text-sm text-stone-600">لا توجد رسائل بعد.</p>
                   ) : (
-                  messages.map((message) => {
+                  messages.map((message, index) => {
                     const out = message.direction === 'out'
+                    const showDay =
+                      index === 0 || dayKey(message.created_at) !== dayKey(messages[index - 1].created_at)
                     const menuOpen = openMenuId === message.id
                     const reaction = metaPayload(message).reaction
                     const isTemp = String(message.id).startsWith('temp-')
@@ -1855,7 +1963,15 @@ export default function Conversations() {
                       </button>
                     )
                     return (
-                      <div key={message.id} className={`flex ${out ? 'justify-start' : 'justify-end'}`}>
+                      <Fragment key={message.id}>
+                        {showDay && (
+                          <div className="flex justify-center py-1">
+                            <span className="rounded-full bg-white/90 px-3 py-1 text-xs font-bold text-stone-600 shadow-sm ring-1 ring-stone-200/70">
+                              {dayLabel(message.created_at)}
+                            </span>
+                          </div>
+                        )}
+                      <div className={`flex ${out ? 'justify-start' : 'justify-end'}`}>
                         <div className="relative flex max-w-[85%] items-start gap-1">
                           {!out && menuButton}
                           <div
@@ -1908,28 +2024,33 @@ export default function Conversations() {
                                   <div className="mx-3 my-1 border-t border-stone-100" />
                                 </>
                               )}
-                              {/* My chat is local-only: no reply, forward,
-                                  reaction or edit — only delete. */}
+                              {/* My chat is local-only: no reply, reaction
+                                  or edit — but a note can be forwarded to
+                                  a customer, and deleted. */}
+                              {!isSelfChat && (
+                                <button
+                                  onClick={() => startReply(message)}
+                                  className="flex w-full items-center gap-2.5 px-3 py-2 text-right text-sm font-medium text-stone-700 transition-colors hover:bg-stone-50"
+                                >
+                                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-stone-600">
+                                    <FiCornerUpLeft size={15} />
+                                  </span>
+                                  رد
+                                </button>
+                              )}
+                              {!isTemp && message.type !== 'template' && (
+                                <button
+                                  onClick={() => openForward(message)}
+                                  className="flex w-full items-center gap-2.5 px-3 py-2 text-right text-sm font-medium text-stone-700 transition-colors hover:bg-stone-50"
+                                >
+                                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-stone-600">
+                                    <FiShare size={15} />
+                                  </span>
+                                  إعادة توجيه
+                                </button>
+                              )}
                               {!isSelfChat && (
                                 <>
-                                  <button
-                                    onClick={() => startReply(message)}
-                                    className="flex w-full items-center gap-2.5 px-3 py-2 text-right text-sm font-medium text-stone-700 transition-colors hover:bg-stone-50"
-                                  >
-                                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-stone-600">
-                                      <FiCornerUpLeft size={15} />
-                                    </span>
-                                    رد
-                                  </button>
-                                  <button
-                                    onClick={() => openForward(message)}
-                                    className="flex w-full items-center gap-2.5 px-3 py-2 text-right text-sm font-medium text-stone-700 transition-colors hover:bg-stone-50"
-                                  >
-                                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-stone-600">
-                                      <FiShare size={15} />
-                                    </span>
-                                    إعادة توجيه
-                                  </button>
                                   {out && message.type === 'text' && (
                                     <button
                                       onClick={() => startEdit(message)}
@@ -1957,6 +2078,7 @@ export default function Conversations() {
                           )}
                         </div>
                       </div>
+                      </Fragment>
                     )
                   })
                 )}
@@ -2288,7 +2410,73 @@ export default function Conversations() {
         </div>
       </Modal>
 
+      {/* Customer profile — WhatsApp-style. Never shows the BSUID. */}
+      <Modal
+        open={profileOpen && !!activeCustomer && !isSelfChat}
+        onClose={() => setProfileOpen(false)}
+        title="بروفايل العميل"
+      >
+        {activeCustomer && !isSelfChat && (
+          <div className="flex flex-col items-center text-center">
+            <CustomerAvatar name={displayName(activeCustomer)} id={activeCustomer.id} size="lg" />
+            <p className="mt-3 max-w-full truncate text-xl font-extrabold text-stone-900">
+              {displayName(activeCustomer)}
+            </p>
+            {activeCustomer.username && (
+              <p className="mt-0.5 text-sm text-stone-600" dir="ltr">
+                @{activeCustomer.username}
+              </p>
+            )}
+            {activeCustomer.blocked && (
+              <span className="mt-2 rounded-full bg-red-50 px-2.5 py-1 text-xs font-bold text-red-700">
+                محظور
+              </span>
+            )}
+            <div className="mt-5 w-full space-y-2 text-right">
+              {activeCustomer.phone ? (
+                <div className="flex items-center gap-2 rounded-2xl bg-sand/70 px-4 py-3">
+                  <FiPhone size={17} className="shrink-0 text-brand-700" />
+                  <span className="min-w-0 flex-1 truncate font-bold text-stone-900" dir="ltr">
+                    {activeCustomer.phone}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => copyPhone(activeCustomer.phone)}
+                    className="flex shrink-0 items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-sm font-bold text-brand-700 ring-1 ring-stone-200 transition-colors hover:bg-brand-50"
+                  >
+                    <FiCopy size={15} /> نسخ الرقم
+                  </button>
+                  <a
+                    href={`tel:${activeCustomer.phone}`}
+                    className="shrink-0 rounded-lg bg-white p-2 text-brand-700 ring-1 ring-stone-200 transition-colors hover:bg-brand-50"
+                    aria-label="اتصال بالعميل"
+                    title="اتصال"
+                  >
+                    <FiPhone size={15} />
+                  </a>
+                </div>
+              ) : (
+                <p className="rounded-2xl bg-sand/70 px-4 py-3 text-sm text-stone-600">
+                  العميل ده بيكلمنا باليوزر ومخفي رقمه.
+                </p>
+              )}
+              {activeCustomer.city && (
+                <div className="flex items-center gap-2 rounded-2xl bg-sand/70 px-4 py-3">
+                  <FiMapPin size={17} className="shrink-0 text-brand-700" />
+                  <span className="font-bold text-stone-900">{activeCustomer.city}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </Modal>
+
       <Modal open={!!forwardingMessage} onClose={() => setForwardingMessage(null)} title="إعادة توجيه">
+        {forwardError && (
+          <div className="mb-3">
+            <Alert>{forwardError}</Alert>
+          </div>
+        )}
         <Input
           value={forwardSearch}
           onChange={(e) => setForwardSearch(e.target.value)}

@@ -42,6 +42,9 @@ class SendController extends Controller
         $data = $request->validate([
             'template_id' => ['required', 'exists:message_templates,id'],
             'variables' => ['nullable', 'array'],
+            // Value for a text header's {{1}} variable (may be the
+            // auto-customer-name sentinel, resolved per recipient).
+            'header_variable' => ['nullable', 'string', 'max:255'],
             'customer_ids' => ['nullable', 'array'],
             'customer_ids.*' => ['integer', 'exists:customers,id'],
             'all' => ['nullable', 'boolean'],
@@ -53,6 +56,7 @@ class SendController extends Controller
                 'pending' => 'القالب غير معتمد بعد — في انتظار موافقة Meta.',
                 'draft' => 'القالب لم يُرسل إلى Meta بعد — أرسله للاعتماد أولاً.',
                 'rejected' => 'القالب مرفوض من Meta. راجع سبب الرفض وأعد إرساله.',
+                'deleted' => 'هذا القالب محذوف ولم يعد متاحاً للإرسال.',
             ];
 
             return response()->json([
@@ -78,6 +82,11 @@ class SendController extends Controller
         }
 
         $variables = $this->normalizeVariables($template, $data['variables'] ?? []);
+        if ($template->headerHasVariable()) {
+            // Stored alongside the body variables; the send job resolves
+            // the auto-name sentinel per recipient, like body variables.
+            $variables['header'] = $data['header_variable'] ?? '';
+        }
 
         $batch = DB::transaction(function () use ($template, $data, $recipients, $preview, $variables) {
             return SendBatch::create([

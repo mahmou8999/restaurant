@@ -38,10 +38,26 @@ class MetaClient
             && (bool) static::resolve('phone_number_id');
     }
 
-    /** Send an approved utility template. $params are ordered body values ({{1}}, {{2}}, ...). */
-    public function sendTemplate(string $phone, string $templateName, array $params = [], string $language = 'ar'): array
+    /**
+     * Send an approved template. $params are ordered body values
+     * ({{1}}, {{2}}, ...). $headerParam, when the template has a header,
+     * is one of:
+     *   ['type' => 'text',  'text' => '...']          text header variable
+     *   ['type' => 'image', 'media_id' => '...']      image header media
+     *   ['type' => 'video', 'media_id' => '...']      video header media
+     */
+    public function sendTemplate(string $phone, string $templateName, array $params = [], string $language = 'ar', ?array $headerParam = null): array
     {
         $components = [];
+        if ($headerParam !== null) {
+            $type = $headerParam['type'] ?? 'text';
+            if ($type === 'image' || $type === 'video') {
+                $parameter = ['type' => $type, $type => ['id' => (string) ($headerParam['media_id'] ?? '')]];
+            } else {
+                $parameter = ['type' => 'text', 'text' => (string) ($headerParam['text'] ?? '')];
+            }
+            $components[] = ['type' => 'header', 'parameters' => [$parameter]];
+        }
         if ($params !== []) {
             $components[] = [
                 'type' => 'body',
@@ -308,10 +324,28 @@ class MetaClient
     /**
      * Upload a profile picture (JPEG/PNG) via Meta's Resumable Upload API
      * and return the profile_picture_handle to use in updateBusinessProfile.
-     * Steps: (1) open an upload session on the app, (2) upload the binary
-     * with an OAuth token, (3) return the handle.
      */
     public function uploadProfilePicture(string $filePath, string $fileName, string $mimeType): string
+    {
+        return $this->resumableUpload($filePath, $fileName, $mimeType);
+    }
+
+    /**
+     * Upload a template header image/video via Meta's Resumable Upload API
+     * and return the header handle to reference in the template's HEADER
+     * component example (example.header_handle) at creation time.
+     */
+    public function uploadTemplateMedia(string $filePath, string $fileName, string $mimeType): string
+    {
+        return $this->resumableUpload($filePath, $fileName, $mimeType);
+    }
+
+    /**
+     * Meta's Resumable Upload API: (1) open an upload session on the app,
+     * (2) upload the binary with an OAuth token, (3) return the handle.
+     * Used for the profile picture and for template header media.
+     */
+    private function resumableUpload(string $filePath, string $fileName, string $mimeType): string
     {
         $appId = static::resolve('app_id');
         if (! $appId) {
@@ -367,12 +401,23 @@ class MetaClient
      * Submit a template to Meta for approval. Returns Meta's response
      * (includes the template `id`). Requires the
      * `whatsapp_business_management` permission on the access token.
+     *
+     * $header, when given, is one of:
+     *   ['type' => 'text',  'text' => '...']     text header (one {{1}} max)
+     *   ['type' => 'image', 'handle' => '...']   image header (upload handle)
+     *   ['type' => 'video', 'handle' => '...']   video header (upload handle)
+     * Meta allows exactly ONE header component per template.
      */
-    public function createTemplate(string $name, string $category, string $language, string $body): array
+    public function createTemplate(string $name, string $category, string $language, string $body, ?array $header = null): array
     {
         $wabaId = static::resolve('business_account_id');
         if (! $wabaId) {
             throw new RuntimeException('معرّف حساب واتساب للأعمال (Business Account ID) غير مضبوط. أدخله من صفحة الإعدادات أو في .env.');
+        }
+
+        $components = [];
+        if ($header !== null) {
+            $components[] = $this->headerComponent($header);
         }
 
         preg_match_all('/\{\{(\d+)\}\}/', $body, $matches);
@@ -385,16 +430,38 @@ class MetaClient
         if ($example !== null) {
             $component['example'] = $example;
         }
+        $components[] = $component;
 
         $response = $this->request()->post($this->graphBase().'/'.$wabaId.'/message_templates', [
             'name' => $name,
             'category' => strtoupper($category),
             'language' => $language,
-            'components' => [$component],
+            'components' => $components,
         ]);
         $this->throwIfFailed($response);
 
         return $response->json() ?? [];
+    }
+
+    /** Build the HEADER component for template creation. */
+    private function headerComponent(array $header): array
+    {
+        $type = $header['type'] ?? 'text';
+        if ($type === 'image' || $type === 'video') {
+            return [
+                'type' => 'HEADER',
+                'format' => strtoupper($type),
+                'example' => ['header_handle' => [(string) ($header['handle'] ?? '')]],
+            ];
+        }
+
+        $text = (string) ($header['text'] ?? '');
+        $component = ['type' => 'HEADER', 'format' => 'TEXT', 'text' => $text];
+        if (str_contains($text, '{{1}}')) {
+            $component['example'] = ['header_text' => ['مثال']];
+        }
+
+        return $component;
     }
 
     /** List the templates registered in Meta for this business account. */
@@ -469,10 +536,14 @@ class MetaClient
         }
 
         $message = $response->json('error.message') ?? 'WhatsApp API request failed';
+        // The exception code carries Meta's own error code (e.g. 131047
+        // for a closed 24h window) so callers can react to specific
+        // failures; it falls back to the HTTP status when Meta sent none.
+        $code = (int) ($response->json('error.code') ?? $response->status());
         if ($response->serverError() || in_array($response->status(), [408, 429], true)) {
-            throw new WhatsAppConnectionException($message, $response->status());
+            throw new WhatsAppConnectionException($message, $code);
         }
 
-        throw new RuntimeException($message, $response->status());
+        throw new RuntimeException($message, $code);
     }
 }

@@ -3,10 +3,15 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Models\Customer;
 use App\Models\SelfChatMessage;
+use App\Models\WhatsappMessage;
+use App\Services\WhatsApp\AudioConverter;
+use App\Services\WhatsApp\MetaClient;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use RuntimeException;
 
 class SelfChatController extends Controller
 {
@@ -103,6 +108,113 @@ class SelfChatController extends Controller
         }
 
         return response()->json(['message' => 'تم مسح المحادثة.']);
+    }
+
+    /**
+     * Forward one of my-chat messages to a customer. The note itself
+     * stays in my chat; a copy is sent to the customer as a fresh
+     * WhatsApp message (Meta has no native forward). Like every
+     * free-form message it needs the customer's 24h window open —
+     * Meta error 131047 is returned as a clear Arabic message.
+     */
+    public function forward(Request $request, SelfChatMessage $message, MetaClient $client): JsonResponse
+    {
+        if ($message->user_id !== $request->user()->id) {
+            abort(404);
+        }
+        $data = $request->validate([
+            'target_customer_id' => ['required', 'integer', 'exists:customers,id'],
+        ]);
+        $target = Customer::findOrFail($data['target_customer_id']);
+        if ($target->blocked) {
+            return response()->json(['message' => 'العميل المستلم محظور.'], 422);
+        }
+
+        $payload = ['forwarded' => true, 'from_self_chat' => true];
+        try {
+            if ($message->type === 'text') {
+                $response = $client->sendText($target->recipientId(), (string) $message->body);
+                $new = WhatsappMessage::create([
+                    'customer_id' => $target->id,
+                    'direction' => 'out',
+                    'type' => 'text',
+                    'body' => $message->body,
+                    'meta_message_id' => data_get($response, 'messages.0.id'),
+                    'status' => 'sent',
+                    'meta_payload' => array_merge($response, $payload),
+                ]);
+            } elseif ($message->type === 'audio') {
+                if (! $message->media_path || ! Storage::disk('local')->exists($message->media_path)) {
+                    return response()->json(['message' => 'ملف الصوت غير موجود على السيرفر.'], 422);
+                }
+                // My-chat recordings are stored unconverted (WebM from the
+                // browser/app recorder) — convert for Meta, but keep the
+                // original note file untouched.
+                $converted = app(AudioConverter::class)->convertForMeta(
+                    $message->media_path,
+                    (bool) $target->phone
+                );
+                $response = $client->sendAudio($target->recipientId(), $converted['full_path']);
+                $new = WhatsappMessage::create([
+                    'customer_id' => $target->id,
+                    'direction' => 'out',
+                    'type' => 'audio',
+                    'media_type' => 'audio',
+                    'media_path' => $converted['path'],
+                    'body' => 'رسالة صوتية',
+                    'meta_message_id' => data_get($response, 'messages.0.id'),
+                    'status' => 'sent',
+                    'meta_payload' => array_merge($response, $payload),
+                ]);
+            } elseif (in_array($message->type, ['image', 'video', 'document'], true)) {
+                $fullPath = $message->media_path ? Storage::disk('local')->path($message->media_path) : null;
+                if (! $fullPath || ! is_file($fullPath)) {
+                    return response()->json(['message' => 'ملف الوسائط غير موجود على السيرفر.'], 422);
+                }
+                // A document keeps its real name; the caption is the one
+                // saved with the note (generic labels are not captions).
+                $filename = $message->type === 'document' ? $message->body : null;
+                $caption = $message->caption
+                    ?: (in_array($message->body, ['صورة', 'فيديو', 'ملف'], true) || $message->type === 'document'
+                        ? null
+                        : $message->body);
+                $response = $client->sendMedia(
+                    $target->recipientId(),
+                    $message->type,
+                    $fullPath,
+                    $caption,
+                    null,
+                    $filename
+                );
+                $new = WhatsappMessage::create([
+                    'customer_id' => $target->id,
+                    'direction' => 'out',
+                    'type' => $message->type,
+                    'media_type' => $message->type,
+                    'media_path' => $message->media_path,
+                    'body' => $caption ?: $message->body,
+                    'meta_message_id' => data_get($response, 'messages.0.id'),
+                    'status' => 'sent',
+                    'meta_payload' => array_merge(
+                        $response,
+                        $payload,
+                        $filename ? ['filename' => $filename] : []
+                    ),
+                ]);
+            } else {
+                return response()->json(['message' => 'هذا النوع من الرسائل لا يمكن إعادة توجيهه.'], 422);
+            }
+        } catch (RuntimeException $e) {
+            if ($e->getCode() === 131047) {
+                return response()->json([
+                    'message' => 'نافذة الـ24 ساعة مقفولة عند هذا العميل، فإعادة التوجيه لن تصله. أرسل له قالباً أولاً أو انتظر أن يراسلك.',
+                ], 422);
+            }
+
+            return response()->json(['message' => 'تعذّرت إعادة التوجيه: '.$e->getMessage()], 422);
+        }
+
+        return response()->json($new, 201);
     }
 
     /** Stream a stored self-chat media file (voice note, image, ...). */

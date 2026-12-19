@@ -4,6 +4,7 @@ import { App as CapacitorApp } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
 import { useAuth } from './context/AuthContext'
 import { initPush } from './push'
+import { autoSyncContacts } from './lib/contactsSync'
 import Layout from './components/Layout'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
@@ -13,7 +14,7 @@ import Send from './pages/Send'
 import SendDetail from './pages/SendDetail'
 import Conversations from './pages/Conversations'
 import Settings from './pages/Settings'
-import { LoadingState } from './components/ui'
+import { LoadingState, ToastHost } from './components/ui'
 
 function ProtectedRoute({ children }) {
   const { token, loading } = useAuth()
@@ -81,14 +82,20 @@ export default function App() {
   const { token } = useAuth()
 
   // Once logged in, register this device for push notifications (native
-  // app only — initPush is a no-op on the website).
+  // app only — initPush is a no-op on the website) and sync the phone's
+  // contacts into customers (Android app only; silent on the web).
   useEffect(() => {
-    if (token) initPush()
+    if (token) {
+      initPush()
+      autoSyncContacts()
+    }
   }, [token])
 
   useAndroidBackButton()
 
   return (
+    <>
+    <ToastHost />
     <Routes>
       <Route path="/login" element={token ? <Navigate to="/dashboard" replace /> : <Login />} />
       <Route
@@ -110,5 +117,6 @@ export default function App() {
       </Route>
       <Route path="*" element={<Navigate to={token ? '/dashboard' : '/login'} replace />} />
     </Routes>
+    </>
   )
 }

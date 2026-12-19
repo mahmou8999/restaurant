@@ -5,10 +5,11 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\WhatsappMessage;
+use App\Services\WhatsApp\AudioConverter;
 use App\Services\WhatsApp\MetaClient;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 
@@ -176,60 +177,21 @@ class ConversationController extends Controller
 
         if ($data['type'] === 'audio') {
             $path = $request->file('audio')->store('whatsapp-media', 'local');
-            $fullPath = Storage::disk('local')->path($path);
             // Meta rejects WebM (browsers record voice notes as WebM, which
-            // PHP detects as video/webm). Convert it to OGG/Opus — the
-            // native WhatsApp voice-note format, which Meta accepts.
-            // Use explicit, safe Opus settings: a plain libopus pass-through
-            // of the browser's MediaRecorder stream produces a file Meta
-            // accepts on upload but then fails to deliver (status "failed").
-            // Re-encoding with a fixed bitrate + voip application normalises
-            // the stream and delivers reliably.
-            //
-            // The conversion is TWO steps (WebM -> WAV -> OGG/MP3), not
-            // one. The MediaRecorder's WebM carries a negative start time
-            // (a real app recording measured -0.0735s), which a single
-            // ffmpeg pass copies into the OGG — and Meta's media scrutiny
-            // rejects such a file with 131053 ("Media file scrutiny
-            // failed"). A single-pass '-avoid_negative_ts make_zero' did
-            // NOT fix a real app recording (it only fixed clean test
-            // files). Decoding to raw WAV first throws away ALL timestamp
-            // information, so the Opus/MP3 encode starts cleanly at zero
-            // and Meta accepts it.
-            //
-            // Exception: to a BSUID-only customer (username, no phone number)
-            // Meta's media scrutiny rejects OGG/Opus with error 131053
-            // ("Media file scrutiny failed"), while MP3 delivers fine. So
-            // BSUID recipients get MP3, phone-number recipients get OGG/Opus
-            // (the native WhatsApp voice-note format).
-            $mimeType = mime_content_type($fullPath) ?: '';
-            if (in_array($mimeType, ['video/webm', 'audio/webm'], true)) {
-                $wavPath = $fullPath.'.wav';
-                $decode = Process::run(['ffmpeg', '-y', '-v', 'error', '-i', $fullPath, $wavPath]);
-                if (! $decode->successful() || ! is_file($wavPath)) {
-                    Storage::disk('local')->delete($path);
-                    throw new RuntimeException('تعذّر تحويل التسجيل الصوتي. حاول مرة أخرى.');
-                }
-                if ($customer->phone) {
-                    $convertedPath = $fullPath.'.ogg';
-                    $convertedStoragePath = $path.'.ogg';
-                    $ffmpegArgs = ['ffmpeg', '-y', '-v', 'error', '-i', $wavPath, '-c:a', 'libopus', '-b:a', '32k', '-ar', '48000', '-ac', '1', '-application', 'voip', $convertedPath];
-                } else {
-                    $convertedPath = $fullPath.'.mp3';
-                    $convertedStoragePath = $path.'.mp3';
-                    $ffmpegArgs = ['ffmpeg', '-y', '-v', 'error', '-i', $wavPath, '-c:a', 'libmp3lame', '-b:a', '64k', '-ar', '44100', '-ac', '1', $convertedPath];
-                }
-                $result = Process::run($ffmpegArgs);
-                @unlink($wavPath);
-                if ($result->successful() && is_file($convertedPath)) {
-                    Storage::disk('local')->delete($path);
-                    $path = $convertedStoragePath;
-                    $fullPath = $convertedPath;
-                } else {
-                    Storage::disk('local')->delete($path);
-                    throw new RuntimeException('تعذّر تحويل التسجيل الصوتي. حاول مرة أخرى.');
-                }
+            // PHP detects as video/webm) — convert to OGG/Opus (or MP3 for
+            // a BSUID-only recipient). See AudioConverter for why the
+            // conversion is two ffmpeg steps.
+            try {
+                $converted = app(AudioConverter::class)->convertForMeta($path, (bool) $customer->phone);
+            } catch (RuntimeException $e) {
+                Storage::disk('local')->delete($path);
+                throw $e;
             }
+            if ($converted['converted']) {
+                Storage::disk('local')->delete($path);
+                $path = $converted['path'];
+            }
+            $fullPath = $converted['full_path'];
             $response = $client->sendAudio($customer->recipientId(), $fullPath, $replyToWamid);
             $message = WhatsappMessage::create([
                 'customer_id' => $customer->id,
@@ -413,6 +375,26 @@ class ConversationController extends Controller
         }
 
         $payload = ['forwarded' => true];
+        try {
+            $new = $this->forwardToCustomer($client, $target, $message, $payload);
+        } catch (RuntimeException $e) {
+            return $this->forwardError($e);
+        }
+        if ($new === null) {
+            return response()->json(['message' => 'هذا النوع من الرسائل لا يمكن إعادة توجيهه.'], 422);
+        }
+
+        return response()->json($new, 201);
+    }
+
+    /**
+     * Re-send one message's content to a customer as a fresh message.
+     * Returns the created message, or null when the type cannot be
+     * forwarded (templates, contact cards, ...). Shared shape with the
+     * my-chat forward in SelfChatController.
+     */
+    private function forwardToCustomer(MetaClient $client, Customer $target, WhatsappMessage $message, array $payload): ?WhatsappMessage
+    {
         if ($message->type === 'text') {
             $response = $client->sendText($target->recipientId(), $message->body);
             $new = WhatsappMessage::create([
@@ -427,7 +409,7 @@ class ConversationController extends Controller
         } elseif ($message->type === 'audio') {
             $fullPath = $message->media_path ? Storage::disk('local')->path($message->media_path) : null;
             if (! $fullPath || ! is_file($fullPath)) {
-                return response()->json(['message' => 'ملف الصوت غير موجود على السيرفر.'], 422);
+                throw new RuntimeException('ملف الصوت غير موجود على السيرفر.');
             }
             $response = $client->sendAudio($target->recipientId(), $fullPath);
             $new = WhatsappMessage::create([
@@ -444,7 +426,7 @@ class ConversationController extends Controller
         } elseif (in_array($message->type, ['image', 'video', 'document'], true)) {
             $fullPath = $message->media_path ? Storage::disk('local')->path($message->media_path) : null;
             if (! $fullPath || ! is_file($fullPath)) {
-                return response()->json(['message' => 'ملف الوسائط غير موجود على السيرفر.'], 422);
+                throw new RuntimeException('ملف الوسائط غير موجود على السيرفر.');
             }
             $caption = $message->body;
             $response = $client->sendMedia($target->recipientId(), $message->type, $fullPath, $caption);
@@ -462,7 +444,7 @@ class ConversationController extends Controller
         } elseif ($message->type === 'location') {
             $loc = $message->meta_payload['location'] ?? null;
             if (! $loc || ! isset($loc['latitude'], $loc['longitude'])) {
-                return response()->json(['message' => 'بيانات الموقع غير متوفرة.'], 422);
+                throw new RuntimeException('بيانات الموقع غير متوفرة.');
             }
             $response = $client->sendLocation(
                 $target->recipientId(),
@@ -481,10 +463,26 @@ class ConversationController extends Controller
                 'meta_payload' => array_merge($response, $payload, ['location' => $loc]),
             ]);
         } else {
-            return response()->json(['message' => 'هذا النوع من الرسائل لا يمكن إعادة توجيهه.'], 422);
+            return null;
         }
 
-        return response()->json($new, 201);
+        return $new;
+    }
+
+    /**
+     * A failed forward as a clear Arabic error. 131047 means the target
+     * customer's 24h window is closed — a free-form forward cannot reach
+     * him; only a template can. Other Meta errors keep their message.
+     */
+    private function forwardError(RuntimeException $e)
+    {
+        if ($e->getCode() === 131047) {
+            return response()->json([
+                'message' => 'نافذة الـ24 ساعة مقفولة عند هذا العميل، فإعادة التوجيه لن تصله. أرسل له قالباً أولاً أو انتظر أن يراسلك.',
+            ], 422);
+        }
+
+        return response()->json(['message' => 'تعذّرت إعادة التوجيه: '.$e->getMessage()], 422);
     }
 
     /**
