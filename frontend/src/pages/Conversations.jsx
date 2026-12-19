@@ -415,8 +415,8 @@ const dayLabel = (value) => {
   const today = new Date()
   const yesterday = new Date(today)
   yesterday.setDate(today.getDate() - 1)
-  if (dayKey(d) === dayKey(today)) return 'النهارده'
-  if (dayKey(d) === dayKey(yesterday)) return 'امبارح'
+  if (dayKey(d) === dayKey(today)) return 'اليوم'
+  if (dayKey(d) === dayKey(yesterday)) return 'أمس'
   return d.toLocaleDateString('ar-EG', { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
