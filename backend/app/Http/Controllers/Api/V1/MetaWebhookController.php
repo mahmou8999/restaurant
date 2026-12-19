@@ -206,6 +206,12 @@ class MetaWebhookController extends Controller
             if ($username !== '' && ! $customer->username) {
                 $updates['username'] = $username;
             }
+            // They messaged the restaurant first: a contacts-sync
+            // customer without consent becomes bulk-eligible now.
+            // Never auto-restore someone who opted out (إيقاف).
+            if (! $customer->marketing_consent_at && ! $customer->consent_revoked_at) {
+                $updates['marketing_consent_at'] = now();
+            }
             if ($updates !== []) {
                 $customer->update($updates);
             }

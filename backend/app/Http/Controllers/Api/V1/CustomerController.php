@@ -286,7 +286,11 @@ class CustomerController extends Controller
             Customer::create([
                 'name' => $name !== '' ? $name : 'عميل '.$phone,
                 'phone' => $phone,
-                'marketing_consent_at' => now(),
+                // No marketing consent: being saved on the phone does
+                // not make someone a customer who agreed to offers.
+                // They join bulk sends only after messaging the
+                // restaurant first or being approved manually.
+                'marketing_consent_at' => null,
             ]);
             $created++;
         }

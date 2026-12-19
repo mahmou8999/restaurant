@@ -74,15 +74,24 @@ class Customer extends Model
         return 'عميلنا';
     }
 
-    /** Customers who may still receive utility sends. */
+    /**
+     * Customers who may receive template/bulk sends: they consented
+     * (marketing_consent_at set — imported, manually added, approved,
+     * or messaged the restaurant first) and never opted out.
+     * Phone-contacts sync creates customers WITHOUT consent, so a
+     * family member or supplier saved on the phone is never swept
+     * into a bulk send.
+     */
     public function scopeReceivable($query)
     {
-        return $query->whereNull('consent_revoked_at');
+        return $query->whereNull('consent_revoked_at')
+            ->whereNotNull('marketing_consent_at');
     }
 
     public function hasConsented(): bool
     {
-        return $this->consent_revoked_at === null;
+        return $this->consent_revoked_at === null
+            && $this->marketing_consent_at !== null;
     }
 
     public function messages(): HasMany
