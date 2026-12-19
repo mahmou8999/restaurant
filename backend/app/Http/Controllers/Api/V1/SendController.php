@@ -30,6 +30,9 @@ class SendController extends Controller
             'customer_ids' => ['nullable', 'array'],
             'customer_ids.*' => ['integer', 'exists:customers,id'],
             'all' => ['nullable', 'boolean'],
+            // With all=true: customers the user unchecked after "select all".
+            'exclude_ids' => ['nullable', 'array'],
+            'exclude_ids.*' => ['integer'],
         ]);
 
         $recipients = $this->resolveRecipients($data);
@@ -48,6 +51,9 @@ class SendController extends Controller
             'customer_ids' => ['nullable', 'array'],
             'customer_ids.*' => ['integer', 'exists:customers,id'],
             'all' => ['nullable', 'boolean'],
+            // With all=true: customers the user unchecked after "select all".
+            'exclude_ids' => ['nullable', 'array'],
+            'exclude_ids.*' => ['integer'],
         ]);
 
         $template = MessageTemplate::findOrFail($data['template_id']);
@@ -135,7 +141,10 @@ class SendController extends Controller
     private function resolveRecipients(array $data)
     {
         if (! empty($data['all'])) {
-            return Customer::receivable()->orderBy('id')->get();
+            return Customer::receivable()
+                ->when(! empty($data['exclude_ids']), fn ($q) => $q->whereNotIn('id', $data['exclude_ids']))
+                ->orderBy('id')
+                ->get();
         }
 
         $ids = $data['customer_ids'] ?? [];

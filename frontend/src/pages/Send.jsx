@@ -38,6 +38,9 @@ export default function Send() {
   const [headerVariable, setHeaderVariable] = useState('')
   const [selectedIds, setSelectedIds] = useState(new Set())
   const [selectAll, setSelectAll] = useState(false)
+  // In select-all mode, customers the user unchecked stay excluded
+  // while everyone else remains selected.
+  const [excludedIds, setExcludedIds] = useState(new Set())
   const [search, setSearch] = useState('')
   const [sending, setSending] = useState(false)
   // Recipients load in pages (50 per page), never all at once — the old
@@ -150,7 +153,9 @@ export default function Send() {
   // The server already searched; the loaded list IS the filtered list.
   const filteredCustomers = customers
 
-  const recipientCount = selectAll ? totalReceivable : selectedIds.size
+  const recipientCount = selectAll
+    ? Math.max(totalReceivable - excludedIds.size, 0)
+    : selectedIds.size
   const preview = costPreview(recipientCount)
 
   const templateVariables = selectedTemplate?.variables || []
@@ -164,7 +169,17 @@ export default function Send() {
   const isAutoName = nameVariable !== undefined && variables[nameVariable] === AUTO_CUSTOMER_NAME
 
   const toggleCustomer = (id) => {
-    setSelectAll(false)
+    if (selectAll) {
+      // Unchecking one customer excludes only that customer;
+      // the rest of "select all" stays selected.
+      setExcludedIds((prev) => {
+        const next = new Set(prev)
+        if (next.has(id)) next.delete(id)
+        else next.add(id)
+        return next
+      })
+      return
+    }
     setSelectedIds((prev) => {
       const next = new Set(prev)
       if (next.has(id)) next.delete(id)
@@ -174,8 +189,17 @@ export default function Send() {
   }
 
   const toggleAllVisible = () => {
-    setSelectAll(false)
     const visibleIds = filteredCustomers.map((c) => c.id)
+    if (selectAll) {
+      const allVisibleIncluded = visibleIds.every((id) => !excludedIds.has(id))
+      setExcludedIds((prev) => {
+        const next = new Set(prev)
+        if (allVisibleIncluded) visibleIds.forEach((id) => next.add(id))
+        else visibleIds.forEach((id) => next.delete(id))
+        return next
+      })
+      return
+    }
     const allVisibleSelected = visibleIds.every((id) => selectedIds.has(id))
     setSelectedIds((prev) => {
       const next = new Set(prev)
@@ -210,6 +234,7 @@ export default function Send() {
         variables,
         header_variable: selectedTemplate.header_has_variable ? headerVariable : undefined,
         all: selectAll,
+        exclude_ids: selectAll && excludedIds.size > 0 ? [...excludedIds] : undefined,
         customer_ids: selectAll ? undefined : [...selectedIds],
       })
       const batch = payloadOf(res)
@@ -396,10 +421,16 @@ export default function Send() {
                     onClick={() => {
                       setSelectAll(!selectAll)
                       setSelectedIds(new Set())
+                      setExcludedIds(new Set())
                     }}
                   >
                     {selectAll ? <><FiCheck size={15} /> تم اختيار الكل</> : 'اختيار الكل'}
                   </Button>
+                  {selectAll && excludedIds.size > 0 && (
+                    <span className="self-center text-sm font-bold text-stone-600">
+                      ما عدا {excludedIds.size}
+                    </span>
+                  )}
                   <Button variant="secondary" size="sm" onClick={toggleAllVisible}>
                     تحديد الظاهر
                   </Button>
@@ -419,7 +450,7 @@ export default function Send() {
               ) : (
                 <ul className="divide-y divide-stone-50">
                   {filteredCustomers.map((customer) => {
-                    const checked = selectAll || selectedIds.has(customer.id)
+                    const checked = selectAll ? !excludedIds.has(customer.id) : selectedIds.has(customer.id)
                     return (
                       <li key={customer.id}>
                         <label className="flex cursor-pointer items-center gap-3 px-5 py-3 hover:bg-stone-50/70">
