@@ -533,6 +533,9 @@ export default function Conversations() {
   const [sendingLocation, setSendingLocation] = useState(false)
   // Per-message ⋯ menu, reply banner, edit mode, forward modal.
   const [openMenuId, setOpenMenuId] = useState(null)
+  // Message menu opens upward when the message sits near the bottom
+  // of the screen, so it is never clipped by the composer.
+  const [menuUp, setMenuUp] = useState(false)
   // Attach popup above the send bar (mic / camera / location / file).
   const [attachMenuOpen, setAttachMenuOpen] = useState(false)
   const attachRef = useRef(null)
@@ -1951,8 +1954,10 @@ export default function Conversations() {
                     const isTemp = String(message.id).startsWith('temp-')
                     const menuButton = (
                       <button
-                        onClick={() => {
+                        onClick={(e) => {
                           setAttachMenuOpen(false)
+                          const rect = e.currentTarget.getBoundingClientRect()
+                          setMenuUp(window.innerHeight - rect.bottom < 340)
                           setOpenMenuId(menuOpen ? null : message.id)
                         }}
                         className="mt-1 shrink-0 rounded-full bg-white/80 p-1 text-stone-500 shadow-sm ring-1 ring-stone-200/80 transition-colors hover:bg-white hover:text-stone-800"
@@ -1997,13 +2002,13 @@ export default function Conversations() {
                           )}
                           {menuOpen && (
                             <div
-                              className={`absolute top-9 z-30 w-[170px] max-w-[calc(100vw-2rem)] rounded-2xl bg-white py-1.5 shadow-pop ring-1 ring-stone-200 ${
-                                out ? 'right-0' : 'left-0'
-                              }`}
+                              className={`absolute z-30 w-[224px] max-w-[calc(100vw-2rem)] rounded-2xl bg-white py-1.5 shadow-pop ring-1 ring-stone-200 ${
+                                menuUp ? 'bottom-9' : 'top-9'
+                              } ${out ? 'right-0' : 'left-0'}`}
                             >
                               {!isTemp && !isSelfChat && (
                                 <>
-                                  <div className="flex items-center justify-around px-2 pb-1 pt-1.5">
+                                  <div className="flex items-center justify-between px-3 pb-1 pt-1.5">
                                     {REACT_EMOJIS.map((emoji) => {
                                       const active =
                                         reaction?.by === 'me' && reaction?.emoji === emoji
