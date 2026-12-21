@@ -2271,12 +2271,24 @@ export default function Conversations() {
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-0 lg:grid-cols-3">
         {/* Customer list — hidden on mobile while a chat is open */}
         <div className={`flex min-h-0 flex-col overflow-hidden bg-white ${activeCustomer ? 'hidden md:block' : ''}`}>
-          <div className="shrink-0 border-b border-stone-100 p-3">
+          <div className="relative shrink-0 border-b border-stone-100 p-3">
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="ابحث عن عميل بالاسم أو الرقم..."
+              className={search ? 'pl-10' : ''}
             />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                className="absolute left-5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-stone-100 text-stone-500 transition-colors hover:bg-stone-200 hover:text-stone-800"
+                aria-label="مسح البحث"
+                title="مسح البحث"
+              >
+                <FiX size={15} />
+              </button>
+            )}
           </div>
           {/* My chat — pinned at the top. Private notes to yourself: local
               only, never sent through WhatsApp, always free. */}
