@@ -74,7 +74,7 @@ class SelfChatController extends Controller
                 // can be forwarded to a customer later without Meta
                 // rejecting the format.
                 try {
-                    $converted = app(VideoConverter::class)->convertWebmToMp4($message->media_path);
+                    $converted = app(VideoConverter::class)->normalizeForMeta($message->media_path);
                 } catch (RuntimeException $e) {
                     Storage::disk('local')->delete($message->media_path);
 
@@ -191,7 +191,7 @@ class SelfChatController extends Controller
                 if ($message->type === 'video') {
                     // Notes saved before in-app camera support may still
                     // be WebM; convert once and keep the note as MP4.
-                    $converted = app(VideoConverter::class)->convertWebmToMp4($message->media_path);
+                    $converted = app(VideoConverter::class)->normalizeForMeta($message->media_path);
                     if ($converted['converted']) {
                         Storage::disk('local')->delete($message->media_path);
                         $message->update(['media_path' => $converted['path']]);

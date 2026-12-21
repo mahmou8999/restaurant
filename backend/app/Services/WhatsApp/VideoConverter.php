@@ -7,36 +7,40 @@ use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 
 /**
- * Converts a browser/app camera recording (WebM) into MP4, the video
- * format Meta accepts on the WhatsApp Cloud API. Other formats pass
- * through untouched. The original WebM is left in place; the caller
- * decides whether to delete it after a successful conversion.
+ * Normalizes an uploaded video into the exact shape Meta accepts on the
+ * WhatsApp Cloud API: MP4 container, H.264 video, AAC audio.
+ *
+ * Camera recordings are not reliably in that shape: browsers produce
+ * WebM (VP9/Opus), and some Android WebViews produce MP4 with H.264
+ * video but Opus audio, which Meta rejects at delivery time with error
+ * 131053 ("audioCodec=opus. Please choose a different file"). So probe
+ * the actual codecs and transcode anything that is not already
+ * H.264 + AAC (or silent). A gallery video shot by the phone camera is
+ * already H.264 + AAC and passes through untouched.
+ *
+ * The original file is left in place; the caller decides whether to
+ * delete it after a successful conversion.
  */
 class VideoConverter
 {
     /**
      * @return array{path: string, full_path: string, converted: bool}
      */
-    public function convertWebmToMp4(string $storagePath): array
+    public function normalizeForMeta(string $storagePath): array
     {
         $fullPath = Storage::disk('local')->path($storagePath);
-        $mimeType = is_file($fullPath) ? (mime_content_type($fullPath) ?: '') : '';
-        $isWebm = in_array($mimeType, ['video/webm', 'audio/webm'], true)
-            || strtolower(pathinfo($fullPath, PATHINFO_EXTENSION)) === 'webm';
 
-        if (! $isWebm) {
+        if ($this->isMetaReady($fullPath)) {
             return ['path' => $storagePath, 'full_path' => $fullPath, 'converted' => false];
         }
 
-        $convertedStoragePath = preg_replace('/\.webm$/i', '.mp4', $storagePath);
-        if ($convertedStoragePath === $storagePath) {
-            $convertedStoragePath = $storagePath.'.mp4';
-        }
+        $convertedStoragePath = preg_replace('/\.[^.]+$/', '', $storagePath).'_wa.mp4';
         $convertedPath = Storage::disk('local')->path($convertedStoragePath);
 
         $result = Process::timeout(300)->run([
             'ffmpeg', '-y', '-v', 'error',
             '-i', $fullPath,
+            '-map', '0:v:0', '-map', '0:a?',
             // H.264 with yuv420p needs even dimensions.
             '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2',
             '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23',
@@ -52,5 +56,38 @@ class VideoConverter
         }
 
         return ['path' => $convertedStoragePath, 'full_path' => $convertedPath, 'converted' => true];
+    }
+
+    /** True only for MP4 + H.264 video + AAC (or no) audio. */
+    private function isMetaReady(string $fullPath): bool
+    {
+        if (! is_file($fullPath) || mime_content_type($fullPath) !== 'video/mp4') {
+            return false;
+        }
+
+        $probe = Process::timeout(30)->run([
+            'ffprobe', '-v', 'error',
+            '-show_entries', 'stream=codec_type,codec_name',
+            '-of', 'json',
+            $fullPath,
+        ]);
+
+        if (! $probe->successful()) {
+            return false;
+        }
+
+        $streams = json_decode($probe->output(), true)['streams'] ?? [];
+        $videoOk = false;
+        foreach ($streams as $stream) {
+            if (($stream['codec_type'] ?? '') === 'video') {
+                $videoOk = ($stream['codec_name'] ?? '') === 'h264';
+            }
+            if (($stream['codec_type'] ?? '') === 'audio'
+                && ($stream['codec_name'] ?? '') !== 'aac') {
+                return false;
+            }
+        }
+
+        return $videoOk;
     }
 }

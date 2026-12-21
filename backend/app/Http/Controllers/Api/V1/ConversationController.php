@@ -230,7 +230,7 @@ class ConversationController extends Controller
             $fullPath = Storage::disk('local')->path($path);
             if ($type === 'video') {
                 try {
-                    $converted = app(VideoConverter::class)->convertWebmToMp4($path);
+                    $converted = app(VideoConverter::class)->normalizeForMeta($path);
                 } catch (RuntimeException $e) {
                     Storage::disk('local')->delete($path);
 
