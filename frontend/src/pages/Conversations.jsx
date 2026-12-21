@@ -2977,7 +2977,7 @@ export default function Conversations() {
                 <input
                   ref={galleryInputRef}
                   type="file"
-                  accept="image/*"
+                  accept="image/*,video/*"
                   className="pointer-events-none absolute h-px w-px opacity-0"
                   onChange={(e) => {
                     const f = e.target.files?.[0]
