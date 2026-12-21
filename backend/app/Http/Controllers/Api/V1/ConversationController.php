@@ -7,6 +7,7 @@ use App\Models\Customer;
 use App\Models\WhatsappMessage;
 use App\Services\WhatsApp\AudioConverter;
 use App\Services\WhatsApp\MetaClient;
+use App\Services\WhatsApp\VideoConverter;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -207,8 +208,45 @@ class ConversationController extends Controller
         } elseif (in_array($data['type'], ['image', 'video', 'document'], true)) {
             $type = $data['type'];
             $file = $request->file('file');
+            $mimeType = $file->getMimeType() ?: '';
+
+            // Fail clearly before Meta does: WhatsApp only accepts
+            // JPEG/PNG images up to 5MB and MP4/3GPP video up to 16MB.
+            // In-app camera recordings may arrive as WebM and are
+            // transcoded to MP4 below.
+            if ($type === 'image') {
+                if (! in_array($mimeType, ['image/jpeg', 'image/png'], true)) {
+                    return response()->json(['message' => 'صيغة الصورة غير مدعومة في واتساب — استخدم صورة JPG أو PNG.'], 422);
+                }
+                if ($file->getSize() > 5 * 1024 * 1024) {
+                    return response()->json(['message' => 'حجم الصورة أكبر من حد واتساب (5 ميجا) — اختر صورة أصغر.'], 422);
+                }
+            }
+            if ($type === 'video' && ! in_array($mimeType, ['video/mp4', 'video/3gpp', 'video/webm'], true)) {
+                return response()->json(['message' => 'صيغة الفيديو غير مدعومة في واتساب — استخدم فيديو MP4.'], 422);
+            }
+
             $path = $file->store('whatsapp-media', 'local');
             $fullPath = Storage::disk('local')->path($path);
+            if ($type === 'video') {
+                try {
+                    $converted = app(VideoConverter::class)->convertWebmToMp4($path);
+                } catch (RuntimeException $e) {
+                    Storage::disk('local')->delete($path);
+
+                    return response()->json(['message' => $e->getMessage()], 422);
+                }
+                if ($converted['converted']) {
+                    Storage::disk('local')->delete($path);
+                    $path = $converted['path'];
+                    $fullPath = $converted['full_path'];
+                }
+                if (is_file($fullPath) && filesize($fullPath) > 16 * 1024 * 1024) {
+                    Storage::disk('local')->delete($path);
+
+                    return response()->json(['message' => 'حجم الفيديو أكبر من حد واتساب (16 ميجا) — صوّر فيديو أقصر.'], 422);
+                }
+            }
             $caption = $data['caption'] ?? null;
             // The customer must receive the file under its real name
             // (e.g. "قائمة الأسعار.xlsx"), not the random stored name.

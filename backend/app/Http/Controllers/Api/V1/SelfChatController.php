@@ -8,6 +8,7 @@ use App\Models\SelfChatMessage;
 use App\Models\WhatsappMessage;
 use App\Services\WhatsApp\AudioConverter;
 use App\Services\WhatsApp\MetaClient;
+use App\Services\WhatsApp\VideoConverter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -68,6 +69,22 @@ class SelfChatController extends Controller
         } elseif (in_array($data['type'], ['image', 'video', 'document'], true)) {
             $message->media_path = $request->file('file')->store('self-chat', 'local');
             $message->media_type = $data['type'];
+            if ($data['type'] === 'video') {
+                // Store camera recordings as MP4 (not WebM) so the note
+                // can be forwarded to a customer later without Meta
+                // rejecting the format.
+                try {
+                    $converted = app(VideoConverter::class)->convertWebmToMp4($message->media_path);
+                } catch (RuntimeException $e) {
+                    Storage::disk('local')->delete($message->media_path);
+
+                    return response()->json(['message' => $e->getMessage()], 422);
+                }
+                if ($converted['converted']) {
+                    Storage::disk('local')->delete($message->media_path);
+                    $message->media_path = $converted['path'];
+                }
+            }
             if (! $message->body) {
                 // A document keeps its real name, so it can be recognised
                 // and opened later by that name and type.
@@ -170,6 +187,35 @@ class SelfChatController extends Controller
                 $fullPath = $message->media_path ? Storage::disk('local')->path($message->media_path) : null;
                 if (! $fullPath || ! is_file($fullPath)) {
                     return response()->json(['message' => 'ملف الوسائط غير موجود على السيرفر.'], 422);
+                }
+                if ($message->type === 'video') {
+                    // Notes saved before in-app camera support may still
+                    // be WebM; convert once and keep the note as MP4.
+                    $converted = app(VideoConverter::class)->convertWebmToMp4($message->media_path);
+                    if ($converted['converted']) {
+                        Storage::disk('local')->delete($message->media_path);
+                        $message->update(['media_path' => $converted['path']]);
+                        $fullPath = $converted['full_path'];
+                    }
+                }
+                // Clear Arabic errors before Meta rejects the media:
+                // images JPEG/PNG up to 5MB, video MP4/3GPP up to 16MB.
+                $mimeType = mime_content_type($fullPath) ?: '';
+                if ($message->type === 'image') {
+                    if (! in_array($mimeType, ['image/jpeg', 'image/png'], true)) {
+                        return response()->json(['message' => 'صيغة الصورة غير مدعومة في واتساب — استخدم صورة JPG أو PNG.'], 422);
+                    }
+                    if (filesize($fullPath) > 5 * 1024 * 1024) {
+                        return response()->json(['message' => 'حجم الصورة أكبر من حد واتساب (5 ميجا) — اختر صورة أصغر.'], 422);
+                    }
+                }
+                if ($message->type === 'video') {
+                    if (! in_array($mimeType, ['video/mp4', 'video/3gpp'], true)) {
+                        return response()->json(['message' => 'صيغة الفيديو غير مدعومة في واتساب — استخدم فيديو MP4.'], 422);
+                    }
+                    if (filesize($fullPath) > 16 * 1024 * 1024) {
+                        return response()->json(['message' => 'حجم الفيديو أكبر من حد واتساب (16 ميجا) — صوّر فيديو أقصر.'], 422);
+                    }
                 }
                 // A document keeps its real name; the caption is the one
                 // saved with the note (generic labels are not captions).

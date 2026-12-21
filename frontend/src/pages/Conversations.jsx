@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Capacitor } from '@capacitor/core'
 import { Directory, Filesystem } from '@capacitor/filesystem'
 import { FileOpener } from '@capacitor-community/file-opener'
-import { FiAlertCircle, FiAlertTriangle, FiArrowDown, FiArrowRight, FiCamera, FiCheck, FiCopy, FiCornerUpLeft, FiEdit, FiExternalLink, FiFile, FiImage, FiMapPin, FiMic, FiMoreHorizontal, FiPaperclip, FiPause, FiPhone, FiPlay, FiShare, FiSlash, FiTrash, FiTrash2, FiUser, FiX } from 'react-icons/fi'
+import { FiAlertCircle, FiAlertTriangle, FiArrowDown, FiArrowRight, FiCamera, FiCheck, FiCheckCircle, FiCopy, FiCornerUpLeft, FiEdit, FiExternalLink, FiFile, FiImage, FiMapPin, FiMic, FiMoreHorizontal, FiPaperclip, FiPause, FiPhone, FiPlay, FiRefreshCw, FiShare, FiSlash, FiTrash, FiTrash2, FiUser, FiX } from 'react-icons/fi'
 import api, { errorMessage, listOf, payloadOf } from '../lib/api'
 import { clearCustomerNotifications, setActiveChatCustomer } from '../push'
 import { showToast } from '../lib/toast'
@@ -483,6 +483,386 @@ function MessageContent({ message }) {
   )
 }
 
+// Fullscreen in-app camera, closest to WhatsApp: tap the shutter for a
+// photo, press and hold it to record a video (max 60s), then preview and
+// send through the normal media flow. If the camera cannot be opened
+// inside the app, the parent falls back to the phone camera input.
+function CameraCapture({ open, onClose, onCapture, onFallback }) {
+  const [facingMode, setFacingMode] = useState('environment')
+  const [stream, setStream] = useState(null)
+  const [captured, setCaptured] = useState(null)
+  const [recording, setRecording] = useState(false)
+  const [elapsed, setElapsed] = useState(0)
+  const [starting, setStarting] = useState(false)
+  const videoRef = useRef(null)
+  const streamRef = useRef(null)
+  const recorderRef = useRef(null)
+  const chunksRef = useRef([])
+  const pressRef = useRef(null)
+  const holdTimerRef = useRef(null)
+  const elapsedTimerRef = useRef(null)
+  const maxTimerRef = useRef(null)
+  const recordStartedRef = useRef(0)
+  const discardRecordingRef = useRef(false)
+  const capturedUrlRef = useRef(null)
+  const startGenerationRef = useRef(0)
+  const openRef = useRef(open)
+  openRef.current = open
+
+  const clearTimers = () => {
+    if (holdTimerRef.current) clearTimeout(holdTimerRef.current)
+    if (elapsedTimerRef.current) clearInterval(elapsedTimerRef.current)
+    if (maxTimerRef.current) clearTimeout(maxTimerRef.current)
+    holdTimerRef.current = null
+    elapsedTimerRef.current = null
+    maxTimerRef.current = null
+  }
+
+  const stopTracks = () => {
+    streamRef.current?.getTracks().forEach((track) => track.stop())
+    streamRef.current = null
+    setStream(null)
+  }
+
+  const discardCaptured = () => {
+    if (capturedUrlRef.current) window.URL.revokeObjectURL(capturedUrlRef.current)
+    capturedUrlRef.current = null
+    setCaptured(null)
+  }
+
+  const startCamera = async (mode) => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      onFallback()
+      return
+    }
+    const generation = ++startGenerationRef.current
+    setStarting(true)
+    try {
+      const nextStream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: mode },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
+        audio: true,
+      })
+      if (generation !== startGenerationRef.current || !openRef.current) {
+        nextStream.getTracks().forEach((track) => track.stop())
+        return
+      }
+      streamRef.current?.getTracks().forEach((track) => track.stop())
+      streamRef.current = nextStream
+      setStream(nextStream)
+      setFacingMode(mode)
+    } catch {
+      if (generation === startGenerationRef.current && openRef.current) onFallback()
+    } finally {
+      if (generation === startGenerationRef.current) setStarting(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!open) return undefined
+    discardCaptured()
+    setElapsed(0)
+    setRecording(false)
+    startCamera('environment')
+    return () => {
+      startGenerationRef.current += 1
+      clearTimers()
+      discardRecordingRef.current = true
+      if (recorderRef.current?.state === 'recording') recorderRef.current.stop()
+      streamRef.current?.getTracks().forEach((track) => track.stop())
+      streamRef.current = null
+      if (capturedUrlRef.current) window.URL.revokeObjectURL(capturedUrlRef.current)
+      capturedUrlRef.current = null
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
+
+  useEffect(() => {
+    if (!stream || captured || !videoRef.current) return
+    videoRef.current.srcObject = stream
+    videoRef.current.play().catch(() => {})
+  }, [stream, captured])
+
+  const closeCamera = () => {
+    clearTimers()
+    discardRecordingRef.current = true
+    if (recorderRef.current?.state === 'recording') recorderRef.current.stop()
+    stopTracks()
+    discardCaptured()
+    setRecording(false)
+    onClose()
+  }
+
+  const flipCamera = () => {
+    if (recording || starting || captured) return
+    const nextMode = facingMode === 'environment' ? 'user' : 'environment'
+    stopTracks()
+    startCamera(nextMode)
+  }
+
+  const capturePhoto = () => {
+    const video = videoRef.current
+    if (!video || !video.videoWidth || !video.videoHeight) return
+    const canvas = document.createElement('canvas')
+    canvas.width = video.videoWidth
+    canvas.height = video.videoHeight
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    if (facingMode === 'user') {
+      ctx.translate(canvas.width, 0)
+      ctx.scale(-1, 1)
+    }
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          showToast('تعذّر التقاط الصورة، حاول مرة أخرى.')
+          return
+        }
+        const file = new File([blob], `camera-${Date.now()}.jpg`, { type: 'image/jpeg' })
+        const url = window.URL.createObjectURL(file)
+        capturedUrlRef.current = url
+        stopTracks()
+        setCaptured({ file, url, kind: 'image' })
+      },
+      'image/jpeg',
+      0.9,
+    )
+  }
+
+  const finishRecording = () => {
+    clearTimers()
+    setRecording(false)
+    if (discardRecordingRef.current) {
+      discardRecordingRef.current = false
+      chunksRef.current = []
+      return
+    }
+    const mimeType = recorderRef.current?.mimeType || chunksRef.current[0]?.type || 'video/webm'
+    const cleanMime = mimeType.split(';')[0]
+    const blob = new Blob(chunksRef.current, { type: cleanMime })
+    chunksRef.current = []
+    if (!blob.size) {
+      showToast('تعذّر تسجيل الفيديو، حاول مرة أخرى.')
+      return
+    }
+    const extension = cleanMime === 'video/mp4' ? 'mp4' : 'webm'
+    const file = new File([blob], `camera-${Date.now()}.${extension}`, { type: cleanMime })
+    const url = window.URL.createObjectURL(file)
+    capturedUrlRef.current = url
+    stopTracks()
+    setCaptured({ file, url, kind: 'video' })
+  }
+
+  const stopRecording = () => {
+    if (elapsedTimerRef.current) clearInterval(elapsedTimerRef.current)
+    if (maxTimerRef.current) clearTimeout(maxTimerRef.current)
+    elapsedTimerRef.current = null
+    maxTimerRef.current = null
+    if (recorderRef.current?.state === 'recording') recorderRef.current.stop()
+  }
+
+  const startRecording = () => {
+    if (!streamRef.current || recording) return
+    if (typeof MediaRecorder === 'undefined') {
+      showToast('تسجيل الفيديو غير مدعوم على هذا الجهاز.')
+      return
+    }
+    const mimeType = ['video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'].find((type) =>
+      MediaRecorder.isTypeSupported(type),
+    )
+    const options = {
+      ...(mimeType ? { mimeType } : {}),
+      // ~2.1 Mbps total keeps a full 60s clip under Meta's 16MB limit.
+      videoBitsPerSecond: 2_000_000,
+      audioBitsPerSecond: 128_000,
+    }
+    let recorder
+    try {
+      recorder = new MediaRecorder(streamRef.current, options)
+    } catch {
+      try {
+        recorder = new MediaRecorder(streamRef.current, mimeType ? { mimeType } : undefined)
+      } catch {
+        showToast('تعذّر بدء تسجيل الفيديو على هذا الجهاز.')
+        return
+      }
+    }
+    chunksRef.current = []
+    discardRecordingRef.current = false
+    recorderRef.current = recorder
+    recorder.ondataavailable = (event) => {
+      if (event.data?.size) chunksRef.current.push(event.data)
+    }
+    recorder.onstop = finishRecording
+    recorder.start(250)
+    recordStartedRef.current = Date.now()
+    setElapsed(0)
+    setRecording(true)
+    elapsedTimerRef.current = setInterval(() => {
+      setElapsed(Math.min(60, (Date.now() - recordStartedRef.current) / 1000))
+    }, 100)
+    maxTimerRef.current = setTimeout(stopRecording, 60_000)
+  }
+
+  const shutterDown = (event) => {
+    event.preventDefault()
+    if (captured || starting || !streamRef.current) return
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    pressRef.current = { holding: false }
+    holdTimerRef.current = setTimeout(() => {
+      if (pressRef.current) pressRef.current.holding = true
+      startRecording()
+    }, 350)
+  }
+
+  const shutterUp = (event) => {
+    event.preventDefault()
+    if (holdTimerRef.current) clearTimeout(holdTimerRef.current)
+    holdTimerRef.current = null
+    const press = pressRef.current
+    pressRef.current = null
+    if (!press) return
+    if (press.holding || recording) stopRecording()
+    else capturePhoto()
+  }
+
+  const shutterCancel = () => {
+    if (holdTimerRef.current) clearTimeout(holdTimerRef.current)
+    holdTimerRef.current = null
+    pressRef.current = null
+    if (recording) stopRecording()
+  }
+
+  const retake = () => {
+    discardCaptured()
+    setElapsed(0)
+    startCamera(facingMode)
+  }
+
+  const sendCaptured = () => {
+    if (!captured) return
+    const file = captured.file
+    discardCaptured()
+    stopTracks()
+    onCapture(file)
+    onClose()
+  }
+
+  if (!open) return null
+
+  const elapsedText = `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(Math.floor(elapsed % 60)).padStart(2, '0')}`
+
+  return (
+    <div className="fixed inset-0 z-[70] flex flex-col bg-black text-white" role="dialog" aria-label="الكاميرا">
+      <div className="absolute inset-x-0 top-0 z-20 h-1 bg-white/20">
+        <div
+          className="h-full bg-red-500 transition-[width] duration-100"
+          style={{ width: `${Math.min(100, (elapsed / 60) * 100)}%` }}
+        />
+      </div>
+      <div className="absolute inset-x-0 top-0 z-10 flex items-center justify-between p-4 pt-5">
+        <button
+          type="button"
+          onClick={closeCamera}
+          className="flex h-11 w-11 items-center justify-center rounded-full bg-black/50 ring-1 ring-white/30"
+          aria-label="إغلاق الكاميرا"
+        >
+          <FiX size={22} />
+        </button>
+        {recording ? (
+          <span className="flex items-center gap-2 rounded-full bg-black/60 px-3 py-1.5 text-sm font-bold" dir="ltr">
+            <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-500" />
+            {elapsedText}
+          </span>
+        ) : (
+          <span />
+        )}
+        <button
+          type="button"
+          onClick={flipCamera}
+          disabled={recording || starting || !!captured}
+          className="flex h-11 w-11 items-center justify-center rounded-full bg-black/50 ring-1 ring-white/30 disabled:opacity-40"
+          aria-label="قلب الكاميرا"
+          title="قلب الكاميرا"
+        >
+          <FiRefreshCw size={20} />
+        </button>
+      </div>
+
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        {captured ? (
+          captured.kind === 'image' ? (
+            <img src={captured.url} alt="الصورة الملتقطة" className="h-full w-full object-contain" />
+          ) : (
+            <video src={captured.url} controls autoPlay playsInline className="h-full w-full object-contain" />
+          )
+        ) : (
+          <video
+            ref={videoRef}
+            autoPlay
+            muted
+            playsInline
+            className={`h-full w-full object-cover ${facingMode === 'user' ? '-scale-x-100' : ''}`}
+          />
+        )}
+        {starting && !captured && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/70 text-sm font-bold">
+            <Spinner className="h-8 w-8" />
+            جارٍ فتح الكاميرا...
+          </div>
+        )}
+      </div>
+
+      <div className="shrink-0 px-5 pb-7 pt-4">
+        {captured ? (
+          <div className="mx-auto flex max-w-md items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={retake}
+              className="flex items-center gap-2 rounded-full bg-white/15 px-5 py-3 font-bold ring-1 ring-white/30"
+            >
+              <FiRefreshCw size={18} /> إعادة
+            </button>
+            <button
+              type="button"
+              onClick={sendCaptured}
+              className="flex items-center gap-2 rounded-full bg-brand-600 px-7 py-3 font-bold text-white"
+            >
+              <FiCheck size={19} /> إرسال
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-col items-center gap-3">
+            <button
+              type="button"
+              onPointerDown={shutterDown}
+              onPointerUp={shutterUp}
+              onPointerCancel={shutterCancel}
+              onContextMenu={(event) => event.preventDefault()}
+              disabled={starting || !stream}
+              className="flex h-20 w-20 touch-none select-none items-center justify-center rounded-full border-4 border-white bg-black/30 disabled:opacity-50"
+              aria-label="اضغط للصورة، واضغط مطولاً للفيديو"
+            >
+              <span
+                className={`block transition-all ${
+                  recording ? 'h-8 w-8 rounded-lg bg-red-500' : 'h-16 w-16 rounded-full bg-white'
+                }`}
+              />
+            </button>
+            <p className="text-center text-sm font-bold text-white/90">
+              اضغط للصورة، واضغط مطولاً للفيديو
+            </p>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export default function Conversations() {
   const [customers, setCustomers] = useState([])
   const [activeId, setActiveId] = useState(null)
@@ -541,12 +921,22 @@ export default function Conversations() {
   const attachRef = useRef(null)
   const [replyingTo, setReplyingTo] = useState(null)
   const [editingMessage, setEditingMessage] = useState(null)
-  const [forwardingMessage, setForwardingMessage] = useState(null)
+  // WhatsApp-style multi-select: selected message ids in this chat.
+  const [selectedIds, setSelectedIds] = useState([])
+  const longPressTimerRef = useRef(null)
+  const longPressStartRef = useRef(null)
+  const suppressBubbleClickRef = useRef(false)
+  const [forwardingMessages, setForwardingMessages] = useState([])
   const [forwardSearch, setForwardSearch] = useState('')
   const [forwardCustomers, setForwardCustomers] = useState([])
   const [forwardLoading, setForwardLoading] = useState(false)
   const [forwardSending, setForwardSending] = useState(false)
   const [forwardError, setForwardError] = useState('')
+  const [forwardProgress, setForwardProgress] = useState('')
+  const forwardTotalRef = useRef(0)
+  const forwardSentRef = useRef(0)
+  const forwardSkippedRef = useRef(0)
+  const [cameraOpen, setCameraOpen] = useState(false)
   // Send-a-contact picker: pick one of the system's customers to send as a
   // contact card (name + phone) in this chat.
   const [contactPickerOpen, setContactPickerOpen] = useState(false)
@@ -830,6 +1220,24 @@ export default function Conversations() {
     if (activeId && activeId !== 'self') clearCustomerNotifications(activeId)
   }, [activeId])
   useEffect(() => () => setActiveChatCustomer(null), [])
+
+  // Selection and the camera belong to one chat only.
+  useEffect(() => {
+    setSelectedIds([])
+    setForwardingMessages([])
+    setForwardError('')
+    setForwardProgress('')
+    setCameraOpen(false)
+  }, [activeId])
+
+  useEffect(() => {
+    if (!selectedIds.length || forwardingMessages.length) return undefined
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') setSelectedIds([])
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [selectedIds.length, forwardingMessages.length])
 
   const lastPingRef = useRef(null)
   const activeIdRef = useRef(null)
@@ -1138,11 +1546,96 @@ export default function Conversations() {
     }
   }
 
-  const openForward = (message) => {
+  // --- Multi-select (WhatsApp-style) + forward ---
+
+  const selecting = selectedIds.length > 0
+  const selectedMessages = messages.filter((message) => selectedIds.includes(message.id))
+  const isForwardable = (message) =>
+    message.type !== 'template' && !String(message.id).startsWith('temp-')
+
+  const clearSelection = () => {
+    setSelectedIds([])
+    setOpenMenuId(null)
+  }
+
+  const startSelection = (message) => {
+    setOpenMenuId(null)
+    setAttachMenuOpen(false)
+    setSelectedIds([message.id])
+  }
+
+  const toggleSelected = (message) => {
+    setSelectedIds((ids) =>
+      ids.includes(message.id) ? ids.filter((id) => id !== message.id) : [...ids, message.id],
+    )
+  }
+
+  const cancelLongPress = () => {
+    if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current)
+    longPressTimerRef.current = null
+    longPressStartRef.current = null
+  }
+
+  const beginLongPress = (message, event) => {
+    if (selecting || event.button > 0) return
+    cancelLongPress()
+    longPressStartRef.current = { x: event.clientX, y: event.clientY }
+    longPressTimerRef.current = setTimeout(() => {
+      suppressBubbleClickRef.current = true
+      startSelection(message)
+      cancelLongPress()
+    }, 500)
+  }
+
+  const moveLongPress = (event) => {
+    const start = longPressStartRef.current
+    if (!start) return
+    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) cancelLongPress()
+  }
+
+  const copySelected = async () => {
+    const text = selectedMessages
+      .filter((message) => message.type === 'text' && message.body)
+      .map((message) => message.body)
+      .join('\n')
+    if (!text) {
+      showToast('لا توجد رسائل نصية محددة لنسخها.')
+      return
+    }
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text)
+      } else {
+        const ta = document.createElement('textarea')
+        ta.value = text
+        ta.style.position = 'fixed'
+        ta.style.opacity = '0'
+        document.body.appendChild(ta)
+        ta.select()
+        const copied = document.execCommand('copy')
+        document.body.removeChild(ta)
+        if (!copied) throw new Error('copy failed')
+      }
+      showToast('تم نسخ الرسائل')
+      clearSelection()
+    } catch {
+      showToast('تعذّر نسخ الرسائل.')
+    }
+  }
+
+  const openForward = (message) => openForwardMessages([message])
+
+  const openForwardMessages = (list) => {
+    const ordered = messages.filter((message) => list.some((item) => item.id === message.id))
+    const toForward = ordered.length ? ordered : list
     setOpenMenuId(null)
     setForwardSearch('')
     setForwardError('')
-    setForwardingMessage(message)
+    setForwardProgress('')
+    forwardTotalRef.current = toForward.filter(isForwardable).length
+    forwardSentRef.current = 0
+    forwardSkippedRef.current = toForward.length - forwardTotalRef.current
+    setForwardingMessages(toForward)
   }
 
   const loadForwardCustomers = async (q = '') => {
@@ -1158,24 +1651,52 @@ export default function Conversations() {
   }
 
   const doForward = async (target) => {
-    if (!forwardingMessage || !activeId) return
+    if (!forwardingMessages.length || !activeId || forwardSending) return
+    const pending = forwardingMessages.filter(isForwardable)
+    if (!pending.length) {
+      setForwardError('لا توجد رسائل قابلة لإعادة التوجيه في التحديد — القوالب والرسائل غير المؤكدة لا تُوجَّه.')
+      return
+    }
     setForwardSending(true)
     setForwardError('')
+    let remaining = [...forwardingMessages]
     try {
-      // From my chat the note stays saved; a copy goes to the customer.
-      const url = isSelfChat
-        ? `/self-chat/messages/${forwardingMessage.id}/forward`
-        : `/conversations/${activeId}/messages/${forwardingMessage.id}/forward`
-      await api.post(url, { target_customer_id: target.id })
-      setForwardingMessage(null)
-      setSuccess(`تمت إعادة توجيه الرسالة إلى ${displayName(target)}`)
+      for (const message of pending) {
+        setForwardProgress(`جارٍ الإرسال ${forwardSentRef.current + 1}/${forwardTotalRef.current}`)
+        // From my chat the note stays saved; a copy goes to the customer.
+        const url = isSelfChat
+          ? `/self-chat/messages/${message.id}/forward`
+          : `/conversations/${activeId}/messages/${message.id}/forward`
+        await api.post(url, { target_customer_id: target.id })
+        forwardSentRef.current += 1
+        remaining = remaining.filter((item) => item.id !== message.id)
+        setForwardingMessages(remaining)
+        setSelectedIds((ids) => ids.filter((id) => id !== message.id))
+      }
+      const sent = forwardSentRef.current
+      const skipped = forwardSkippedRef.current
+      setForwardingMessages([])
+      setForwardProgress('')
+      clearSelection()
+      setSuccess(
+        sent === 1
+          ? `تمت إعادة توجيه الرسالة إلى ${displayName(target)}${skipped ? ` (تُخطّيت ${skipped} رسالة غير قابلة للتوجيه)` : ''}`
+          : `تمت إعادة توجيه ${sent} رسالة إلى ${displayName(target)}${skipped ? ` (تُخطّيت ${skipped} رسالة غير قابلة للتوجيه)` : ''}`,
+      )
       setTimeout(() => setSuccess(''), 5000)
       loadList()
     } catch (err) {
       // Keep the picker open: the error (e.g. the customer's 24h window
       // is closed) stays visible inside it and another customer can be
-      // chosen.
-      setForwardError(errorMessage(err))
+      // chosen. Messages already sent were removed above, so retrying
+      // never sends them twice.
+      setForwardingMessages(remaining)
+      setForwardProgress('')
+      const sentNote = forwardSentRef.current
+        ? `تم إرسال ${forwardSentRef.current} رسالة، وتوقفت إعادة التوجيه عند رسالة لم تصل. `
+        : ''
+      setForwardError(sentNote + errorMessage(err))
+      if (forwardSentRef.current) loadList()
     } finally {
       setForwardSending(false)
     }
@@ -1702,13 +2223,13 @@ export default function Conversations() {
 
   // Forward modal: search customers as you type.
   useEffect(() => {
-    if (!forwardingMessage) return
+    if (!forwardingMessages.length) return
     const timer = setTimeout(() => {
       loadForwardCustomers(forwardSearch)
     }, 300)
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [forwardSearch, forwardingMessage])
+  }, [forwardSearch, forwardingMessages.length])
 
   // Contact picker modal: search customers as you type.
   useEffect(() => {
@@ -1853,6 +2374,42 @@ export default function Conversations() {
               {/* Sticky header — stays pinned at the very top while scrolling,
                   like a real WhatsApp chat: back arrow + avatar + name. */}
               <div className="sticky top-0 z-20 flex shrink-0 items-center justify-between gap-2 border-b border-stone-100 bg-white px-3 py-2.5 md:px-5">
+                {selecting ? (
+                  <div className="flex w-full items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={clearSelection}
+                      className="shrink-0 rounded-full p-2 text-stone-700 hover:bg-sand hover:text-stone-900"
+                      aria-label="إلغاء التحديد"
+                      title="إلغاء التحديد"
+                    >
+                      <FiX size={21} />
+                    </button>
+                    <span className="min-w-0 flex-1 truncate font-extrabold text-stone-900">
+                      {selectedIds.length} محددة
+                    </span>
+                    <button
+                      type="button"
+                      onClick={copySelected}
+                      className="flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-bold text-brand-700 transition-colors hover:bg-brand-50"
+                      aria-label="نسخ الرسائل المحددة"
+                      title="نسخ"
+                    >
+                      <FiCopy size={17} /> نسخ
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openForwardMessages(selectedMessages)}
+                      disabled={forwardSending}
+                      className="flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-bold text-brand-700 transition-colors hover:bg-brand-50 disabled:opacity-50"
+                      aria-label="إعادة توجيه الرسائل المحددة"
+                      title="إعادة توجيه"
+                    >
+                      <FiShare size={17} /> إعادة توجيه
+                    </button>
+                  </div>
+                ) : (
+                  <>
                 <div className="flex min-w-0 items-center gap-2">
                   {/* Back to the list — mobile only */}
                   <button
@@ -1927,6 +2484,8 @@ export default function Conversations() {
                     {isSelfChat ? 'خاصة ومجانية' : 'واتساب رسمي'}
                   </span>
                 </div>
+                  </>
+                )}
               </div>
 
               <div className="relative min-h-0 flex-1">
@@ -1952,12 +2511,13 @@ export default function Conversations() {
                     const menuOpen = openMenuId === message.id
                     const reaction = metaPayload(message).reaction
                     const isTemp = String(message.id).startsWith('temp-')
-                    const menuButton = (
+                    const selected = selectedIds.includes(message.id)
+                    const menuButton = selecting ? null : (
                       <button
                         onClick={(e) => {
                           setAttachMenuOpen(false)
                           const rect = e.currentTarget.getBoundingClientRect()
-                          setMenuUp(window.innerHeight - rect.bottom < 340)
+                          setMenuUp(window.innerHeight - rect.bottom < 400)
                           setOpenMenuId(menuOpen ? null : message.id)
                         }}
                         className="mt-1 shrink-0 rounded-full bg-white/80 p-1 text-stone-500 shadow-sm ring-1 ring-stone-200/80 transition-colors hover:bg-white hover:text-stone-800"
@@ -1976,16 +2536,52 @@ export default function Conversations() {
                             </span>
                           </div>
                         )}
-                      <div className={`flex ${out ? 'justify-start' : 'justify-end'}`}>
+                      <div
+                        className={`flex rounded-2xl px-2 py-1 transition-colors ${
+                          out ? 'justify-start' : 'justify-end'
+                        } ${selected ? 'bg-brand-600/15' : ''}`}
+                        onClickCapture={(event) => {
+                          if (suppressBubbleClickRef.current) {
+                            suppressBubbleClickRef.current = false
+                            event.preventDefault()
+                            event.stopPropagation()
+                            return
+                          }
+                          if (!selecting) return
+                          event.preventDefault()
+                          event.stopPropagation()
+                          toggleSelected(message)
+                        }}
+                      >
                         <div className="relative flex max-w-[85%] items-start gap-1">
                           {!out && menuButton}
                           <div
-                            className={`min-w-0 flex-1 rounded-2xl px-3.5 py-2.5 text-sm shadow-sm ${
+                            onPointerDown={(event) => beginLongPress(message, event)}
+                            onPointerMove={moveLongPress}
+                            onPointerUp={cancelLongPress}
+                            onPointerCancel={cancelLongPress}
+                            onPointerLeave={cancelLongPress}
+                            onContextMenu={(event) => {
+                              if (selecting) event.preventDefault()
+                            }}
+                            className={`relative min-w-0 flex-1 overflow-hidden rounded-2xl px-3.5 py-2.5 text-sm shadow-sm [-webkit-touch-callout:none] ${
                               out ? 'bubble-out' : 'bubble-in'
-                            }`}
+                            } ${selected ? 'ring-2 ring-brand-600' : ''}`}
                           >
                             <MessageContent message={message} />
+                            {selected && (
+                              <span className="pointer-events-none absolute inset-0 bg-brand-600/15" aria-hidden="true" />
+                            )}
                           </div>
+                          {selected && (
+                            <span
+                              className="absolute -top-2 z-10 flex h-6 w-6 items-center justify-center rounded-full bg-brand-600 text-white shadow-sm ring-2 ring-white"
+                              style={out ? { insetInlineStart: '-0.5rem' } : { insetInlineEnd: '-0.5rem' }}
+                              aria-label="رسالة محددة"
+                            >
+                              <FiCheck size={15} />
+                            </span>
+                          )}
                           {out && menuButton}
                           {/* Reaction chip (mine or the customer's) on the bubble's bottom corner. Tapping my own removes it. */}
                           {reaction?.emoji && (
@@ -2070,6 +2666,15 @@ export default function Conversations() {
                                   <div className="mx-3 my-1 border-t border-stone-100" />
                                 </>
                               )}
+                              <button
+                                onClick={() => startSelection(message)}
+                                className="flex w-full items-center gap-2.5 px-3 py-2 text-right text-sm font-medium text-stone-700 transition-colors hover:bg-stone-50"
+                              >
+                                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-stone-600">
+                                  <FiCheckCircle size={15} />
+                                </span>
+                                تحديد
+                              </button>
                               <button
                                 onClick={() => deleteMessage(message)}
                                 className="flex w-full items-center gap-2.5 px-3 py-2 text-right text-sm font-medium text-red-600 transition-colors hover:bg-red-50"
@@ -2221,7 +2826,7 @@ export default function Conversations() {
                           type="button"
                           onClick={() => {
                             setAttachMenuOpen(false)
-                            cameraInputRef.current?.click()
+                            if (requireWindow()) setCameraOpen(true)
                           }}
                           disabled={activeCustomer.blocked || sending}
                           className="flex flex-1 flex-col items-center gap-1 rounded-xl px-1 py-2 transition-colors hover:bg-stone-50 disabled:opacity-50"
@@ -2360,7 +2965,7 @@ export default function Conversations() {
                 <input
                   ref={cameraInputRef}
                   type="file"
-                  accept="image/*"
+                  accept="image/*,video/*"
                   capture="environment"
                   className="pointer-events-none absolute h-px w-px opacity-0"
                   onChange={(e) => {
@@ -2388,6 +2993,17 @@ export default function Conversations() {
 
       {/* Click-away layer for the open message menu */}
       {openMenuId !== null && <div className="fixed inset-0 z-20" onClick={() => setOpenMenuId(null)} />}
+
+      <CameraCapture
+        open={cameraOpen}
+        onClose={() => setCameraOpen(false)}
+        onCapture={(file) => sendMediaFile(file)}
+        onFallback={() => {
+          setCameraOpen(false)
+          showToast('تعذّر فتح الكاميرا داخل التطبيق، سيتم فتح كاميرا الهاتف.')
+          setTimeout(() => cameraInputRef.current?.click(), 0)
+        }}
+      />
 
       {/* 24h window alert: shown when a free-form send is attempted after
           the window closed. It never goes to the customer — it is only
@@ -2476,16 +3092,28 @@ export default function Conversations() {
         )}
       </Modal>
 
-      <Modal open={!!forwardingMessage} onClose={() => setForwardingMessage(null)} title="إعادة توجيه">
+      <Modal
+        open={forwardingMessages.length > 0}
+        onClose={() => {
+          if (!forwardSending) setForwardingMessages([])
+        }}
+        title={forwardingMessages.length > 1 ? `إعادة توجيه ${forwardingMessages.length} رسالة` : 'إعادة توجيه'}
+      >
         {forwardError && (
           <div className="mb-3">
             <Alert>{forwardError}</Alert>
+          </div>
+        )}
+        {forwardProgress && (
+          <div className="mb-3 flex items-center gap-2 rounded-xl bg-brand-50 px-3 py-2 text-sm font-bold text-brand-700">
+            <Spinner className="h-4 w-4" /> {forwardProgress}
           </div>
         )}
         <Input
           value={forwardSearch}
           onChange={(e) => setForwardSearch(e.target.value)}
           placeholder="ابحث عن عميل بالاسم أو الرقم..."
+          disabled={forwardSending}
         />
         {forwardLoading ? (
           <LoadingState />
