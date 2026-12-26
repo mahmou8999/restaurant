@@ -26,7 +26,7 @@ class CustomerController extends Controller
             $query->receivable();
         }
 
-        return response()->json($query->latest()->paginate($request->query('per_page', 25)));
+        return response()->json($query->latest()->paginate(max(1, min((int) $request->query('per_page', 25), 100))));
     }
 
     public function store(Request $request)

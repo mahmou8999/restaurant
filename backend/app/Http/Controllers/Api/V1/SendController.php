@@ -18,7 +18,7 @@ class SendController extends Controller
         return response()->json(
             SendBatch::with('template:id,name,meta_template_name')
                 ->latest()
-                ->paginate($request->query('per_page', 20))
+                ->paginate(max(1, min((int) $request->query('per_page', 20), 100)))
         );
     }
 
