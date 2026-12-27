@@ -143,6 +143,9 @@ class ConversationController extends Controller
         if ($customer->blocked) {
             return response()->json(['message' => 'هذا العميل محظور. ألغِ الحظر أولًا لإرسال رسائل له.'], 422);
         }
+        if (! $this->windowOpen($customer)) {
+            return response()->json(['message' => 'نافذة الـ24 ساعة مقفولة: العميل لم يرد منذ أكثر من 24 ساعة، فلا تصل الرسائل العادية. أرسل قالبًا أو انتظر أن يراسلك العميل أولًا.'], 422);
+        }
         $data = $request->validate([
             'type' => ['required', 'string', 'in:text,audio,image,video,document,location,contact'],
             'body' => ['required_if:type,text', 'nullable', 'string', 'max:4000'],
@@ -596,13 +599,11 @@ class ConversationController extends Controller
     {
         // max() returns the raw DB string, not a Carbon instance, so
         // parse it before comparing.
+        // Only a customer inbound message opens the window. An outbound
+        // template does NOT: Meta rejects free-form replies after it with
+        // 131047 until the customer actually replies.
         $lastOpening = WhatsappMessage::where('customer_id', $customer->id)
-            ->where(function ($q) {
-                $q->where('direction', 'in')
-                    ->orWhere(function ($q2) {
-                        $q2->where('direction', 'out')->where('type', 'template');
-                    });
-            })
+            ->where('direction', 'in')
             ->max('created_at');
 
         return $lastOpening !== null && \Carbon\Carbon::parse($lastOpening)->gt(now()->subHours(24));
