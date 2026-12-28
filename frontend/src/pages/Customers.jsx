@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { FiDownload, FiRefreshCw, FiStar, FiUpload } from 'react-icons/fi'
+import { FiCopy, FiDownload, FiMapPin, FiPhone, FiRefreshCw, FiStar, FiUpload } from 'react-icons/fi'
 import api, { errorMessage, listOf, payloadOf } from '../lib/api'
 import { contactsSyncAvailable, syncContactsNow } from '../lib/contactsSync'
 import { formatNumber } from '../lib/format'
 import {
   Alert,
-  Badge,
   Button,
   Card,
   EmptyState,
@@ -18,6 +17,13 @@ import {
 } from '../components/ui'
 
 const emptyForm = { name: '', phone: '', username: '', city: '', notes: '', is_vip: false }
+
+// List shows the name on ONE line: first 3 words, then … when longer.
+// The full name is in the profile modal (tap the customer).
+const shortName = (name) => {
+  const words = String(name || '').trim().split(/\s+/).filter(Boolean)
+  return words.length > 3 ? `${words.slice(0, 3).join(' ')}…` : words.join(' ')
+}
 
 export default function Customers() {
   const [customers, setCustomers] = useState([])
@@ -33,6 +39,7 @@ export default function Customers() {
   const [saving, setSaving] = useState(false)
   const [importing, setImporting] = useState(false)
   const [syncingContacts, setSyncingContacts] = useState(false)
+  const [profile, setProfile] = useState(null)
   const fileRef = useRef(null)
 
   const load = async (page = 1, q = search, vip = vipOnly) => {
@@ -122,16 +129,6 @@ export default function Customers() {
     try {
       await api.delete(`/customers/${customer.id}`)
       setNotice('تم حذف العميل.')
-      load(meta?.current_page || 1)
-    } catch (err) {
-      setError(errorMessage(err))
-    }
-  }
-
-  const toggleConsent = async (customer) => {
-    try {
-      await api.post(`/customers/${customer.id}/consent`, { revoked: !customer.consent_revoked_at })
-      setNotice(customer.consent_revoked_at ? 'تمت إعادة تفعيل استلام الرسائل.' : 'تم إيقاف استلام الرسائل لهذا العميل.')
       load(meta?.current_page || 1)
     } catch (err) {
       setError(errorMessage(err))
@@ -310,23 +307,22 @@ export default function Customers() {
                   <th className="px-2 py-3 font-bold sm:px-5">الجوال</th>
                   <th className="hidden px-5 py-3 font-bold sm:table-cell">اليوزر</th>
                   <th className="hidden px-5 py-3 font-bold md:table-cell">المدينة</th>
-                  <th className="px-2 py-3 font-bold sm:px-5">يستقبل الرسائل</th>
                   <th className="px-2 py-3 font-bold sm:px-5">إجراءات</th>
                 </tr>
               </thead>
               <tbody>
                 {customers.map((customer) => (
-                  <tr key={customer.id} className="border-b border-stone-50 last:border-0 hover:bg-stone-50/60">
+                  <tr key={customer.id} onClick={() => setProfile(customer)} className="cursor-pointer border-b border-stone-50 last:border-0 hover:bg-stone-50/60">
                     <td className="px-2 py-3 sm:px-5">
                       <button
-                        onClick={() => toggleVip(customer)}
+                        onClick={(e) => { e.stopPropagation(); toggleVip(customer) }}
                         title={customer.is_vip ? 'إزالة من العملاء المميزين' : 'إضافة إلى العملاء المميزين'}
                         className={customer.is_vip ? 'text-amber-500' : 'text-stone-300 hover:text-amber-500'}
                       >
                         <FiStar size={20} fill={customer.is_vip ? 'currentColor' : 'none'} />
                       </button>
                     </td>
-                    <td className="px-2 py-3 font-bold text-stone-900 sm:px-5">{customer.name}</td>
+                    <td className="whitespace-nowrap px-2 py-3 font-bold text-stone-900 sm:px-5" title={customer.name}>{shortName(customer.name)}</td>
                     <td className="whitespace-nowrap px-2 py-3 text-xs text-stone-600 sm:px-5 sm:text-sm" dir="ltr">
                       {customer.phone || '—'}
                     </td>
@@ -335,18 +331,11 @@ export default function Customers() {
                     </td>
                     <td className="hidden px-5 py-3 text-stone-600 md:table-cell">{customer.city || '—'}</td>
                     <td className="px-2 py-3 sm:px-5">
-                      <button onClick={() => toggleConsent(customer)} title="تغيير حالة الاستلام">
-                        <Badge color={customer.consent_revoked_at ? 'red' : 'green'}>
-                          {customer.consent_revoked_at ? 'متوقف' : 'مفعّل'}
-                        </Badge>
-                      </button>
-                    </td>
-                    <td className="px-2 py-3 sm:px-5">
                       <div className="flex flex-col gap-1.5 sm:flex-row sm:gap-2">
-                        <Button variant="secondary" size="sm" onClick={() => openEdit(customer)}>
+                        <Button variant="secondary" size="sm" onClick={(e) => { e.stopPropagation(); openEdit(customer) }}>
                           تعديل
                         </Button>
-                        <Button variant="danger" size="sm" onClick={() => remove(customer)}>
+                        <Button variant="danger" size="sm" onClick={(e) => { e.stopPropagation(); remove(customer) }}>
                           حذف
                         </Button>
                       </div>
@@ -378,6 +367,58 @@ export default function Customers() {
           </div>
         )}
       </Card>
+
+
+      {/* Customer profile — full name and details. Tap a row to open. */}
+      <Modal open={!!profile} onClose={() => setProfile(null)} title="بروفايل العميل">
+        {profile && (
+          <div className="flex flex-col items-center text-center">
+            <p className="max-w-full break-words text-xl font-extrabold leading-relaxed text-stone-900">
+              {profile.name}
+            </p>
+            {profile.username && (
+              <p className="mt-0.5 text-sm text-stone-600" dir="ltr">@{profile.username}</p>
+            )}
+            {profile.is_vip && (
+              <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-700">
+                <FiStar size={13} fill="currentColor" /> عميل مميز
+              </span>
+            )}
+            <div className="mt-5 w-full space-y-2 text-right">
+              {profile.phone ? (
+                <div className="flex items-center gap-2 rounded-2xl bg-sand/70 px-4 py-3">
+                  <FiPhone size={17} className="shrink-0 text-brand-700" />
+                  <span className="min-w-0 flex-1 truncate font-bold text-stone-900" dir="ltr">{profile.phone}</span>
+                  <button
+                    type="button"
+                    onClick={() => { navigator.clipboard?.writeText(profile.phone); setNotice('تم نسخ الرقم.') }}
+                    className="flex shrink-0 items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-sm font-bold text-brand-700 ring-1 ring-stone-200 hover:bg-brand-50"
+                  >
+                    <FiCopy size={15} /> نسخ الرقم
+                  </button>
+                  <a href={`tel:${profile.phone}`} className="shrink-0 rounded-lg bg-white p-2 text-brand-700 ring-1 ring-stone-200 hover:bg-brand-50" aria-label="اتصال بالعميل" title="اتصال">
+                    <FiPhone size={15} />
+                  </a>
+                </div>
+              ) : (
+                <p className="rounded-2xl bg-sand/70 px-4 py-3 text-sm text-stone-600">العميل ده بيكلمنا باليوزر ومخفي رقمه.</p>
+              )}
+              {profile.city && (
+                <div className="flex items-center gap-2 rounded-2xl bg-sand/70 px-4 py-3">
+                  <FiMapPin size={17} className="shrink-0 text-brand-700" />
+                  <span className="font-bold text-stone-900">{profile.city}</span>
+                </div>
+              )}
+              {profile.notes && (
+                <div className="rounded-2xl bg-sand/70 px-4 py-3 text-sm text-stone-700">{profile.notes}</div>
+              )}
+            </div>
+            <Button variant="secondary" className="mt-5 w-full" onClick={() => { setProfile(null); openEdit(profile) }}>
+              تعديل بيانات العميل
+            </Button>
+          </div>
+        )}
+      </Modal>
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editing ? 'تعديل العميل' : 'إضافة عميل'}>
         <form onSubmit={save} className="space-y-4">

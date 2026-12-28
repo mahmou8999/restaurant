@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { FiCheck, FiStar } from 'react-icons/fi'
+import { FiCheck, FiStar, FiX } from 'react-icons/fi'
 import api, { errorMessage, listOf, payloadOf } from '../lib/api'
 import { TEMPLATE_VARIABLE_LABELS, costPreview, formatMoney, formatNumber, highlightVariables } from '../lib/format'
 import {
@@ -463,12 +463,24 @@ export default function Send() {
                 </div>
               }
             />
-            <div className="border-b border-stone-100 px-5 py-3">
+            <div className="relative border-b border-stone-100 px-5 py-3">
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="ابحث بالاسم أو الجوال..."
+                className={search ? 'pl-10' : ''}
               />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  className="absolute left-7 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-stone-100 text-stone-500 transition-colors hover:bg-stone-200 hover:text-stone-800"
+                  aria-label="مسح البحث"
+                  title="مسح البحث"
+                >
+                  <FiX size={15} />
+                </button>
+              )}
             </div>
             <div ref={sendListRef} onScroll={handleSendListScroll} className="max-h-96 overflow-y-auto thin-scroll">
               {filteredCustomers.length === 0 ? (
