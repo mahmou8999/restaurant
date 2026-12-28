@@ -29,7 +29,10 @@ class CustomerController extends Controller
             $query->vip();
         }
 
-        return response()->json($query->latest()->paginate(max(1, min((int) $request->query('per_page', 25), 100))));
+        // Alphabetical by name everywhere this list is used (Customers
+        // page, Send page recipients, VIP list); phone/id break ties.
+        return response()->json($query->orderBy('name')->orderBy('phone')->orderBy('id')
+            ->paginate(max(1, min((int) $request->query('per_page', 25), 100))));
     }
 
     public function store(Request $request)
@@ -123,7 +126,7 @@ class CustomerController extends Controller
      */
     public function vip()
     {
-        $ids = Customer::vip()->receivable()->orderBy('id')->pluck('id');
+        $ids = Customer::vip()->receivable()->orderBy('name')->orderBy('phone')->orderBy('id')->pluck('id');
 
         return response()->json(['count' => $ids->count(), 'ids' => $ids->values()]);
     }
