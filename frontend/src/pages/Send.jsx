@@ -437,7 +437,7 @@ export default function Send() {
               title="3 — حدد العملاء"
               subtitle="يتم الإرسال فقط للعملاء الذين لم يطلبوا إيقاف الرسائل"
               action={
-                <div className="flex gap-2">
+                <div className="flex max-w-full flex-wrap gap-2">
                   <Button
                     variant={selectAll ? 'primary' : 'secondary'}
                     size="sm"

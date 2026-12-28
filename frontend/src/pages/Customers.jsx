@@ -288,34 +288,19 @@ export default function Customers() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-stone-100 text-right text-xs text-stone-500">
-                  <th className="px-5 py-3 font-bold">الاسم</th>
-                  <th className="px-5 py-3 font-bold">الجوال</th>
-                  <th className="px-5 py-3 font-bold">اليوزر</th>
-                  <th className="px-5 py-3 font-bold">المدينة</th>
-                  <th className="px-5 py-3 font-bold">يستقبل الرسائل</th>
-                  <th className="px-5 py-3 font-bold">مميز</th>
-                  <th className="px-5 py-3 font-bold">إجراءات</th>
+                  <th className="px-2 py-3 font-bold sm:px-5">مميز</th>
+                  <th className="px-2 py-3 font-bold sm:px-5">الاسم</th>
+                  <th className="px-2 py-3 font-bold sm:px-5">الجوال</th>
+                  <th className="hidden px-5 py-3 font-bold sm:table-cell">اليوزر</th>
+                  <th className="hidden px-5 py-3 font-bold md:table-cell">المدينة</th>
+                  <th className="px-2 py-3 font-bold sm:px-5">يستقبل الرسائل</th>
+                  <th className="px-2 py-3 font-bold sm:px-5">إجراءات</th>
                 </tr>
               </thead>
               <tbody>
                 {customers.map((customer) => (
                   <tr key={customer.id} className="border-b border-stone-50 last:border-0 hover:bg-stone-50/60">
-                    <td className="px-5 py-3 font-bold text-stone-900">{customer.name}</td>
-                    <td className="px-5 py-3 text-stone-600" dir="ltr">
-                      {customer.phone || '—'}
-                    </td>
-                    <td className="px-5 py-3 text-stone-600" dir="ltr">
-                      {customer.username ? `@${customer.username}` : '—'}
-                    </td>
-                    <td className="px-5 py-3 text-stone-600">{customer.city || '—'}</td>
-                    <td className="px-5 py-3">
-                      <button onClick={() => toggleConsent(customer)} title="تغيير حالة الاستلام">
-                        <Badge color={customer.consent_revoked_at ? 'red' : 'green'}>
-                          {customer.consent_revoked_at ? 'متوقف' : 'مفعّل'}
-                        </Badge>
-                      </button>
-                    </td>
-                    <td className="px-5 py-3">
+                    <td className="px-2 py-3 sm:px-5">
                       <button
                         onClick={() => toggleVip(customer)}
                         title={customer.is_vip ? 'إزالة من العملاء المميزين' : 'إضافة إلى العملاء المميزين'}
@@ -324,8 +309,23 @@ export default function Customers() {
                         <FiStar size={20} fill={customer.is_vip ? 'currentColor' : 'none'} />
                       </button>
                     </td>
-                    <td className="px-5 py-3">
-                      <div className="flex gap-2">
+                    <td className="px-2 py-3 font-bold text-stone-900 sm:px-5">{customer.name}</td>
+                    <td className="whitespace-nowrap px-2 py-3 text-xs text-stone-600 sm:px-5 sm:text-sm" dir="ltr">
+                      {customer.phone || '—'}
+                    </td>
+                    <td className="hidden px-5 py-3 text-stone-600 sm:table-cell" dir="ltr">
+                      {customer.username ? `@${customer.username}` : '—'}
+                    </td>
+                    <td className="hidden px-5 py-3 text-stone-600 md:table-cell">{customer.city || '—'}</td>
+                    <td className="px-2 py-3 sm:px-5">
+                      <button onClick={() => toggleConsent(customer)} title="تغيير حالة الاستلام">
+                        <Badge color={customer.consent_revoked_at ? 'red' : 'green'}>
+                          {customer.consent_revoked_at ? 'متوقف' : 'مفعّل'}
+                        </Badge>
+                      </button>
+                    </td>
+                    <td className="px-2 py-3 sm:px-5">
+                      <div className="flex flex-col gap-1.5 sm:flex-row sm:gap-2">
                         <Button variant="secondary" size="sm" onClick={() => openEdit(customer)}>
                           تعديل
                         </Button>

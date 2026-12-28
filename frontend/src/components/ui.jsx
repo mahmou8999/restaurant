@@ -16,7 +16,7 @@ export function CardHeader({ title, subtitle, action }) {
         <h3 className="text-base font-bold text-stone-900">{title}</h3>
         {subtitle && <p className="mt-0.5 text-sm text-stone-600">{subtitle}</p>}
       </div>
-      {action && <div className="flex shrink-0 flex-wrap gap-2">{action}</div>}
+      {action && <div className="flex min-w-0 max-w-full flex-wrap gap-2">{action}</div>}
     </div>
   )
 }
