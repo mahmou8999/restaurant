@@ -139,12 +139,29 @@ export default function Customers() {
   }
 
   // Add/remove a customer from the VIP list (العملاء المميزين).
+  // Optimistic local update only: the star flips instantly and the list
+  // is NOT refetched, so scroll position, search, and page stay put.
+  // On API failure the previous list/meta snapshot is restored.
   const toggleVip = async (customer) => {
+    const nextVip = !customer.is_vip
+    const prevCustomers = customers
+    const prevMeta = meta
+    setError('')
+    if (vipOnly && !nextVip) {
+      // In the VIP-only view a removed customer leaves the list.
+      setCustomers((rows) => rows.filter((row) => row.id !== customer.id))
+      setMeta((m) => (m ? { ...m, total: Math.max(0, m.total - 1) } : m))
+    } else {
+      setCustomers((rows) => rows.map((row) => (
+        row.id === customer.id ? { ...row, is_vip: nextVip } : row
+      )))
+    }
     try {
-      await api.post(`/customers/${customer.id}/vip`, { is_vip: !customer.is_vip })
-      setNotice(customer.is_vip ? `تمت إزالة ${customer.name} من العملاء المميزين.` : `تمت إضافة ${customer.name} إلى العملاء المميزين.`)
-      load(meta?.current_page || 1)
+      await api.post(`/customers/${customer.id}/vip`, { is_vip: nextVip })
+      setNotice(nextVip ? `تمت إضافة ${customer.name} إلى العملاء المميزين.` : `تمت إزالة ${customer.name} من العملاء المميزين.`)
     } catch (err) {
+      setCustomers(prevCustomers)
+      setMeta(prevMeta)
       setError(errorMessage(err))
     }
   }
