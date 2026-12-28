@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { FiCheck } from 'react-icons/fi'
+import { FiCheck, FiStar } from 'react-icons/fi'
 import api, { errorMessage, listOf, payloadOf } from '../lib/api'
 import { TEMPLATE_VARIABLE_LABELS, costPreview, formatMoney, formatNumber, highlightVariables } from '../lib/format'
 import {
@@ -48,6 +48,10 @@ export default function Send() {
   // totalReceivable is the count "select all" actually sends to (the
   // backend's `all: true` ignores any search filter).
   const [totalReceivable, setTotalReceivable] = useState(0)
+  // Receivable VIP customers (العملاء المميزين) for the one-tap select
+  // button. The backend already excludes VIPs who opted out / were
+  // excluded from offers, so this count is who would actually receive.
+  const [vipCount, setVipCount] = useState(0)
   const [sendLoadingMore, setSendLoadingMore] = useState(false)
   const sendListRef = useRef(null)
   const sendPageRef = useRef(1)
@@ -116,6 +120,9 @@ export default function Send() {
         if (tList[0]) setSelectedTemplate(tList[0])
       })
       .catch((err) => setError(errorMessage(err)))
+    api.get('/customers/vip')
+      .then((r) => setVipCount(payloadOf(r)?.count || 0))
+      .catch(() => {})
     loadCustomers('')
       .then((cList) => {
         // Deep link from a chat whose 24h window closed (?customer=<id>):
@@ -207,6 +214,22 @@ export default function Send() {
       else visibleIds.forEach((id) => next.add(id))
       return next
     })
+  }
+
+  // Select every receivable VIP customer at once (replacing the
+  // current selection); individual checkboxes still add/remove after.
+  const selectVip = async () => {
+    try {
+      const res = await api.get('/customers/vip')
+      const ids = payloadOf(res)?.ids || []
+      setVipCount(ids.length)
+      setSelectAll(false)
+      setExcludedIds(new Set())
+      setSelectedIds(new Set(ids))
+      if (ids.length === 0) setError('لا يوجد عملاء مميزون يستقبلون الرسائل بعد — أضفهم من صفحة العملاء بالنجمة.')
+    } catch (err) {
+      setError(errorMessage(err))
+    }
   }
 
   const send = async () => {
@@ -434,6 +457,9 @@ export default function Send() {
                   <Button variant="secondary" size="sm" onClick={toggleAllVisible}>
                     تحديد الظاهر
                   </Button>
+                  <Button variant="secondary" size="sm" onClick={selectVip} disabled={vipCount === 0}>
+                    <FiStar size={15} className="text-amber-500" /> تحديد العملاء المميزين ({formatNumber(vipCount)})
+                  </Button>
                 </div>
               }
             />
@@ -461,7 +487,10 @@ export default function Send() {
                             className="h-4 w-4 accent-brand-600"
                           />
                           <span className="flex-1">
-                            <span className="block font-bold text-stone-900">{customer.name}</span>
+                            <span className="flex items-center gap-1.5 font-bold text-stone-900">
+                              {customer.name}
+                              {customer.is_vip && <FiStar size={14} className="shrink-0 text-amber-500" fill="currentColor" />}
+                            </span>
                             <span className="block text-sm text-stone-600" dir="ltr">
                               {customer.phone}
                               {customer.city ? ` · ${customer.city}` : ''}

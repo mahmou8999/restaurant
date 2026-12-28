@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { FiDownload, FiRefreshCw, FiUpload } from 'react-icons/fi'
+import { FiDownload, FiRefreshCw, FiStar, FiUpload } from 'react-icons/fi'
 import api, { errorMessage, listOf, payloadOf } from '../lib/api'
 import { contactsSyncAvailable, syncContactsNow } from '../lib/contactsSync'
 import { formatNumber } from '../lib/format'
@@ -17,12 +17,13 @@ import {
   Spinner,
 } from '../components/ui'
 
-const emptyForm = { name: '', phone: '', username: '', city: '', notes: '' }
+const emptyForm = { name: '', phone: '', username: '', city: '', notes: '', is_vip: false }
 
 export default function Customers() {
   const [customers, setCustomers] = useState([])
   const [meta, setMeta] = useState(null)
   const [search, setSearch] = useState('')
+  const [vipOnly, setVipOnly] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -34,11 +35,13 @@ export default function Customers() {
   const [syncingContacts, setSyncingContacts] = useState(false)
   const fileRef = useRef(null)
 
-  const load = async (page = 1, q = search) => {
+  const load = async (page = 1, q = search, vip = vipOnly) => {
     setLoading(true)
     setError('')
     try {
-      const res = await api.get('/customers', { params: { page, per_page: 25, search: q || undefined } })
+      const res = await api.get('/customers', {
+        params: { page, per_page: 25, search: q || undefined, vip: vip ? 1 : undefined },
+      })
       const body = res?.data
       setCustomers(listOf(body))
       // Laravel's paginator puts total / current_page / last_page at the top
@@ -82,6 +85,7 @@ export default function Customers() {
       username: customer.username || '',
       city: customer.city || '',
       notes: customer.notes || '',
+      is_vip: !!customer.is_vip,
     })
     setModalOpen(true)
   }
@@ -128,6 +132,17 @@ export default function Customers() {
     try {
       await api.post(`/customers/${customer.id}/consent`, { revoked: !customer.consent_revoked_at })
       setNotice(customer.consent_revoked_at ? 'تمت إعادة تفعيل استلام الرسائل.' : 'تم إيقاف استلام الرسائل لهذا العميل.')
+      load(meta?.current_page || 1)
+    } catch (err) {
+      setError(errorMessage(err))
+    }
+  }
+
+  // Add/remove a customer from the VIP list (العملاء المميزين).
+  const toggleVip = async (customer) => {
+    try {
+      await api.post(`/customers/${customer.id}/vip`, { is_vip: !customer.is_vip })
+      setNotice(customer.is_vip ? `تمت إزالة ${customer.name} من العملاء المميزين.` : `تمت إضافة ${customer.name} إلى العملاء المميزين.`)
       load(meta?.current_page || 1)
     } catch (err) {
       setError(errorMessage(err))
@@ -217,6 +232,16 @@ export default function Customers() {
                 <FiRefreshCw size={16} /> مزامنة جهات الاتصال
               </Button>
             )}
+            <Button
+              variant={vipOnly ? 'primary' : 'secondary'}
+              onClick={() => {
+                const next = !vipOnly
+                setVipOnly(next)
+                load(1, search, next)
+              }}
+            >
+              <FiStar size={16} /> {vipOnly ? 'كل العملاء' : 'العملاء المميزين'}
+            </Button>
             <Button onClick={openAdd}>+ إضافة عميل</Button>
           </div>
         }
@@ -268,6 +293,7 @@ export default function Customers() {
                   <th className="px-5 py-3 font-bold">اليوزر</th>
                   <th className="px-5 py-3 font-bold">المدينة</th>
                   <th className="px-5 py-3 font-bold">يستقبل الرسائل</th>
+                  <th className="px-5 py-3 font-bold">مميز</th>
                   <th className="px-5 py-3 font-bold">إجراءات</th>
                 </tr>
               </thead>
@@ -287,6 +313,15 @@ export default function Customers() {
                         <Badge color={customer.consent_revoked_at ? 'red' : 'green'}>
                           {customer.consent_revoked_at ? 'متوقف' : 'مفعّل'}
                         </Badge>
+                      </button>
+                    </td>
+                    <td className="px-5 py-3">
+                      <button
+                        onClick={() => toggleVip(customer)}
+                        title={customer.is_vip ? 'إزالة من العملاء المميزين' : 'إضافة إلى العملاء المميزين'}
+                        className={customer.is_vip ? 'text-amber-500' : 'text-stone-300 hover:text-amber-500'}
+                      >
+                        <FiStar size={20} fill={customer.is_vip ? 'currentColor' : 'none'} />
                       </button>
                     </td>
                     <td className="px-5 py-3">
@@ -360,6 +395,15 @@ export default function Customers() {
             <Label>ملاحظات</Label>
             <Input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
           </div>
+          <label className="flex cursor-pointer items-center gap-2 text-sm font-bold text-stone-700">
+            <input
+              type="checkbox"
+              checked={form.is_vip}
+              onChange={(e) => setForm({ ...form, is_vip: e.target.checked })}
+              className="h-4 w-4 accent-amber-500"
+            />
+            <FiStar size={16} className="text-amber-500" /> عميل مميز
+          </label>
           <Button type="submit" disabled={saving} className="w-full">
             {saving ? 'جاري الحفظ...' : 'حفظ'}
           </Button>

@@ -34,7 +34,9 @@ Route::prefix('v1')->group(function () {
         Route::post('customers/import', [CustomerController::class, 'import']);
         // Phone-contacts sync from the Android app (names + new numbers).
         Route::post('customers/sync-contacts', [CustomerController::class, 'syncContacts']);
+        Route::get('customers/vip', [CustomerController::class, 'vip']);
         Route::post('customers/{customer}/consent', [CustomerController::class, 'consent']);
+        Route::post('customers/{customer}/vip', [CustomerController::class, 'toggleVip']);
         Route::apiResource('customers', CustomerController::class);
         Route::get('customers/{customer}/messages', [CustomerController::class, 'messages']);
 

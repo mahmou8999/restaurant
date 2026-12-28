@@ -25,6 +25,9 @@ class CustomerController extends Controller
         if ($request->query('receivable') === '1') {
             $query->receivable();
         }
+        if ($request->query('vip') === '1') {
+            $query->vip();
+        }
 
         return response()->json($query->latest()->paginate(max(1, min((int) $request->query('per_page', 25), 100))));
     }
@@ -42,6 +45,7 @@ class CustomerController extends Controller
             'bsuid' => ['nullable', 'string', 'max:255', 'unique:customers,bsuid'],
             'city' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string'],
+            'is_vip' => ['nullable', 'boolean'],
         ]);
         if (! empty($data['username'])) {
             $data['username'] = ltrim($data['username'], '@');
@@ -73,6 +77,7 @@ class CustomerController extends Controller
             'bsuid' => ['sometimes', 'nullable', 'string', 'max:255', 'unique:customers,bsuid,'.$customer->id],
             'city' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string'],
+            'is_vip' => ['sometimes', 'boolean'],
         ]);
         if (isset($data['username'])) {
             $data['username'] = $data['username'] !== null ? ltrim($data['username'], '@') : null;
@@ -107,6 +112,27 @@ class CustomerController extends Controller
         } else {
             $customer->update(['consent_revoked_at' => null, 'marketing_consent_at' => now()]);
         }
+
+        return response()->json($customer);
+    }
+
+    /**
+     * Receivable VIP customers for the Send page's
+     * «تحديد العملاء المميزين» button: ids + count. VIPs who opted
+     * out or were excluded (no marketing consent) are never included.
+     */
+    public function vip()
+    {
+        $ids = Customer::vip()->receivable()->orderBy('id')->pluck('id');
+
+        return response()->json(['count' => $ids->count(), 'ids' => $ids->values()]);
+    }
+
+    /** Add a customer to the VIP list or remove him from it. */
+    public function toggleVip(Request $request, Customer $customer)
+    {
+        $data = $request->validate(['is_vip' => ['nullable', 'boolean']]);
+        $customer->update(['is_vip' => $data['is_vip'] ?? ! $customer->is_vip]);
 
         return response()->json($customer);
     }

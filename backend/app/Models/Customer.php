@@ -9,13 +9,14 @@ class Customer extends Model
 {
     protected $fillable = [
         'name', 'phone', 'city', 'notes', 'blocked', 'bsuid', 'username',
-        'marketing_consent_at', 'consent_revoked_at', 'last_read_at',
+        'marketing_consent_at', 'consent_revoked_at', 'last_read_at', 'is_vip',
     ];
 
     protected function casts(): array
     {
         return [
             'blocked' => 'boolean',
+            'is_vip' => 'boolean',
             'last_read_at' => 'datetime',
             'marketing_consent_at' => 'datetime',
             'consent_revoked_at' => 'datetime',
@@ -86,6 +87,12 @@ class Customer extends Model
     {
         return $query->whereNull('consent_revoked_at')
             ->whereNotNull('marketing_consent_at');
+    }
+
+    /** VIP customers (العملاء المميزين), regardless of consent. */
+    public function scopeVip($query)
+    {
+        return $query->where('is_vip', true);
     }
 
     public function hasConsented(): bool
