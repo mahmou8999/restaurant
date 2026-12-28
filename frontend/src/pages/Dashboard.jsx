@@ -50,9 +50,9 @@ export default function Dashboard() {
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="إجمالي العملاء" value={formatNumber(data.customers_total)} sub={`${formatNumber(data.customers_receivable)} يستقبلون الرسائل`} icon={<FiUsers size={20} />} />
-        <StatCard label="رسائل مرسلة هذا الشهر" value={formatNumber(data.sent_this_month)} sub="رسائل خدمية عبر واتساب الرسمي" icon={<FiSend size={20} />} accent="bg-sky-50 text-sky-700" />
-        <StatCard label="تم تسليمها / قراءتها" value={`${formatNumber(data.delivered_this_month)} / ${formatNumber(data.read_this_month)}`} sub="حالة التسليم والقراءة" icon={<span className="flex items-center"><FiCheck size={14} /><FiCheck size={14} className="-ms-1.5" /></span>} accent="bg-success-50 text-success-700" />
-        <StatCard label="التكلفة هذا الشهر" value={formatMoney(data.cost_this_month_sar)} sub={`${formatNumber(data.charged_this_month ?? 0)} رسالة مدفوعة — من حد ${formatMoney(data.monthly_cap_sar)} شهرياً`} icon={<FiDollarSign size={20} />} accent="bg-amber-50 text-amber-700" />
+        <StatCard label="قوالب مرسلة هذا الشهر" value={formatNumber(data.sent_this_month)} sub={`وصلت ${formatNumber(data.reached_this_month)} · فشلت ${formatNumber(data.failed_this_month)} · معلقة ${formatNumber(data.pending_this_month)}`}  icon={<FiSend size={20} />} accent="bg-sky-50 text-sky-700" />
+        <StatCard label="قوالب وصلت / اتقرت" value={`${formatNumber(data.delivered_this_month)} / ${formatNumber(data.read_this_month)}`} sub={`إجمالي اللي وصل ${formatNumber(data.reached_this_month)} قالب`}  icon={<span className="flex items-center"><FiCheck size={14} /><FiCheck size={14} className="-ms-1.5" /></span>} accent="bg-success-50 text-success-700" />
+        <StatCard label="التكلفة هذا الشهر" value={formatMoney(data.cost_this_month_sar)} sub={`${formatNumber(data.charged_this_month ?? 0)} قالب وصل واتحاسب — من حد ${formatMoney(data.monthly_cap_sar)} شهرياً`}  icon={<FiDollarSign size={20} />} accent="bg-amber-50 text-amber-700" />
       </div>
 
       <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -68,7 +68,7 @@ export default function Dashboard() {
             />
           </div>
           <p className="mt-2 text-sm text-stone-500">
-            سعر الرسالة الخدمية 0.0401 ريال + 15% ضريبة. تُحسب فقط رسائل القوالب المدفوعة — الردود العادية داخل نافذة الـ 24 ساعة مجانية ولا تُحسب هنا. الإرسال يتوقف تلقائياً عند تجاوز الحد.
+            سعر الرسالة التسويقية 0.2159 ريال والخدمية 0.0401 ريال + 15% ضريبة. تُحسب فقط قوالب الرسائل التي وصلت فعلاً — الفاشلة والمعلقة والردود العادية داخل نافذة الـ 24 ساعة لا تُحسب هنا. الإرسال يتوقف تلقائياً عند تجاوز الحد.
           </p>
         </Card>
 
@@ -119,7 +119,7 @@ export default function Dashboard() {
                 <tr className="border-b border-stone-100 text-right text-xs text-stone-500">
                   <th className="px-5 py-3 font-bold">القالب</th>
                   <th className="px-5 py-3 font-bold">الحالة</th>
-                  <th className="px-5 py-3 font-bold">مرسلة / فاشلة</th>
+                  <th className="px-5 py-3 font-bold">وصلت / اتقرت / فاشلة / معلقة</th>
                   <th className="px-5 py-3 font-bold">التكلفة</th>
                   <th className="px-5 py-3 font-bold">التاريخ</th>
                 </tr>
@@ -138,9 +138,10 @@ export default function Dashboard() {
                       </Badge>
                     </td>
                     <td className="px-5 py-3 text-stone-600">
-                      {formatNumber(batch.sent)} / {formatNumber(batch.failed)}
+                      {formatNumber(batch.delivered_count)} / {formatNumber(batch.read_count)} / {formatNumber(batch.failed_count)} / {formatNumber(batch.pending_count)}
+                      <span className="block text-xs text-stone-400">من {formatNumber(batch.total)}</span>
                     </td>
-                    <td className="px-5 py-3 text-stone-600">{formatMoney(batch.cost_sar)}</td>
+                    <td className="px-5 py-3 text-stone-600">{formatMoney(batch.cost_actual_sar)}</td>
                     <td className="px-5 py-3 text-stone-600">{formatDate(batch.created_at)}</td>
                   </tr>
                 ))}

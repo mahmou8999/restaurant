@@ -163,7 +163,7 @@ export default function Send() {
   const recipientCount = selectAll
     ? Math.max(totalReceivable - excludedIds.size, 0)
     : selectedIds.size
-  const preview = costPreview(recipientCount)
+  const preview = costPreview(recipientCount, selectedTemplate?.category)
 
   const templateVariables = selectedTemplate?.variables || []
   const variableLabels =
@@ -526,7 +526,7 @@ export default function Send() {
               </div>
               <div className="flex justify-between">
                 <dt className="text-stone-600">سعر الرسالة</dt>
-                <dd className="font-bold text-stone-900">0.0401 ريال</dd>
+                <dd className="font-bold text-stone-900">{preview.rate} ريال{selectedTemplate?.category === 'marketing' ? ' (تسويقية)' : ' (خدمية)'}</dd>
               </div>
               <div className="flex justify-between">
                 <dt className="text-stone-600">المجموع الفرعي</dt>

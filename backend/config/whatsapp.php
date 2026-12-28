@@ -12,8 +12,12 @@ return [
     'app_secret' => env('WHATSAPP_APP_SECRET'),
     'graph_version' => env('WHATSAPP_API_VERSION', 'v21.0'),
 
-    // Pricing (SAR) — utility messages, Saudi Arabia, Meta rate card.
+    // Pricing (SAR per delivered template, before VAT) — Saudi Arabia,
+    // Meta rate card. Marketing is ~5.4x utility; using the utility
+    // rate for a marketing template understates cost badly.
+    'marketing_rate' => 0.2159,
     'utility_rate' => 0.0401,
+    'authentication_rate' => 0.0401,
     'vat_rate' => 0.15,
     // Monthly spend cap (SAR, incl. VAT). Sends that would exceed it are refused.
     'monthly_cap_sar' => (float) env('WHATSAPP_MONTHLY_CAP_SAR', 50),

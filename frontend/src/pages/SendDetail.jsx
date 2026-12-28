@@ -88,14 +88,15 @@ export default function SendDetail() {
           <p className="mt-1 text-2xl font-extrabold text-stone-900">{progress}%</p>
         </Card>
         <Card className="p-5 text-center">
-          <p className="text-sm font-medium text-stone-600">مرسلة / فاشلة</p>
+          <p className="text-sm font-medium text-stone-600">وصلت / اتقرت / فاشلة / معلقة</p>
           <p className="mt-1 text-2xl font-extrabold text-stone-900">
-            {formatNumber(batch.sent)} / {formatNumber(batch.failed)}
+            {formatNumber(batch.delivered_count)} / {formatNumber(batch.read_count)} / {formatNumber(batch.failed_count)} / {formatNumber(batch.pending_count)}
           </p>
         </Card>
         <Card className="p-5 text-center">
           <p className="text-sm font-medium text-stone-600">التكلفة</p>
-          <p className="mt-1 text-2xl font-extrabold text-stone-900">{formatMoney(batch.cost_sar)}</p>
+          <p className="mt-1 text-2xl font-extrabold text-stone-900">{formatMoney(batch.cost_actual_sar)}</p>
+          <p className="text-xs text-stone-400">للي وصل فعلاً بسعر {batch.rate_sar} ريال + ضريبة</p>
         </Card>
       </div>
 
@@ -108,7 +109,7 @@ export default function SendDetail() {
             />
           </div>
           <p className="mt-2 text-sm text-stone-600">
-            {formatNumber(batch.sent + batch.failed)} من {formatNumber(total)} رسالة
+            {formatNumber((batch.delivered_count || 0) + (batch.read_count || 0) + (batch.failed_count || 0) + (batch.pending_count || 0))} من {formatNumber(total)} رسالة
           </p>
         </div>
         <CardHeader title="الرسائل" subtitle="حالة كل مستلم" />

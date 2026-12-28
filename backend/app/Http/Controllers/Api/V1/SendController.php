@@ -16,7 +16,7 @@ class SendController extends Controller
     public function index(Request $request)
     {
         return response()->json(
-            SendBatch::with('template:id,name,meta_template_name')
+            SendBatch::with('template:id,name,meta_template_name,category')
                 ->latest()
                 ->paginate(max(1, min((int) $request->query('per_page', 20), 100)))
         );
@@ -36,8 +36,9 @@ class SendController extends Controller
         ]);
 
         $recipients = $this->resolveRecipients($data);
+        $template = MessageTemplate::findOrFail($data['template_id']);
 
-        return response()->json($this->costPreview($recipients->count()));
+        return response()->json($this->costPreview($recipients->count(), $template));
     }
 
     public function store(Request $request)
@@ -75,7 +76,7 @@ class SendController extends Controller
             return response()->json(['message' => 'لا يوجد عملاء مستلمون (تحقق من الموافقة).'], 422);
         }
 
-        $preview = $this->costPreview($recipients->count());
+        $preview = $this->costPreview($recipients->count(), $template);
         $spentThisMonth = $this->spentThisMonth();
         $cap = (float) config('whatsapp.monthly_cap_sar', 50);
         if ($spentThisMonth + $preview['cost_sar'] > $cap) {
@@ -115,7 +116,7 @@ class SendController extends Controller
                 ->delay(now()->addSeconds($index * 2));
         }
 
-        $batch->load('template:id,name,meta_template_name');
+        $batch->load('template:id,name,meta_template_name,category');
 
         return response()->json(array_merge($batch->toArray(), [
             'cost_preview' => $preview,
@@ -124,7 +125,7 @@ class SendController extends Controller
 
     public function show(SendBatch $send)
     {
-        $send->load('template:id,name,meta_template_name,body');
+        $send->load('template:id,name,meta_template_name,category,body');
         $messages = WhatsappMessage::with('customer:id,name,phone')
             ->where('send_batch_id', $send->id)
             ->latest()
@@ -152,15 +153,17 @@ class SendController extends Controller
         return Customer::receivable()->whereIn('id', $ids)->orderBy('id')->get();
     }
 
-    private function costPreview(int $count): array
+    private function costPreview(int $count, ?MessageTemplate $template = null): array
     {
-        $rate = (float) config('whatsapp.utility_rate', 0.0401);
+        $category = strtolower((string) ($template?->category ?? 'utility'));
+        $rate = (float) config("whatsapp.{$category}_rate", config('whatsapp.utility_rate', 0.0401));
         $vat = (float) config('whatsapp.vat_rate', 0.15);
         $subtotal = round($count * $rate, 2);
         $total = round($subtotal * (1 + $vat), 2);
 
         return [
             'recipients' => $count,
+            'category' => $category,
             'rate_sar' => $rate,
             'subtotal_sar' => $subtotal,
             'vat_sar' => round($total - $subtotal, 2),
@@ -168,10 +171,23 @@ class SendController extends Controller
         ];
     }
 
+    /** Actual charged cost this month: delivered/read templates by category rate. */
     private function spentThisMonth(): float
     {
-        return (float) SendBatch::where('created_at', '>=', now()->startOfMonth())
-            ->sum('cost_sar');
+        $vat = (float) config('whatsapp.vat_rate', 0.15);
+        $rows = WhatsappMessage::where('whatsapp_messages.direction', 'out')
+            ->where('whatsapp_messages.type', 'template')
+            ->whereIn('whatsapp_messages.status', ['delivered', 'read'])
+            ->where('whatsapp_messages.created_at', '>=', now()->startOfMonth())
+            ->leftJoin('send_batches', 'send_batches.id', '=', 'whatsapp_messages.send_batch_id')
+            ->leftJoin('message_templates', 'message_templates.id', '=', 'send_batches.template_id')
+            ->selectRaw('LOWER(COALESCE(message_templates.category, \'utility\')) as category, COUNT(*) as c')
+            ->groupBy('category')
+            ->get();
+
+        return round($rows->sum(fn ($r) => $r->c
+            * (float) config("whatsapp.{$r->category}_rate", config('whatsapp.utility_rate', 0.0401))
+            * (1 + $vat)), 2);
     }
 
     /** Keep only the variables the template declares ({{1}}, {{2}}, ...). */

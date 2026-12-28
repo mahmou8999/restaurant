@@ -30,9 +30,10 @@ export const TEMPLATE_VARIABLE_LABELS = {
   welcome_back_ar: ['اسم العميل'],
 }
 
-/** Cost preview: utility rate 0.0401 SAR + 15% VAT. */
-export const costPreview = (count) => {
-  const rate = 0.0401
+/** Cost preview by template category (SAR/delivered + 15% VAT). */
+export const TEMPLATE_RATES = { marketing: 0.2159, utility: 0.0401, authentication: 0.0401 }
+export const costPreview = (count, category = 'utility') => {
+  const rate = TEMPLATE_RATES[String(category).toLowerCase()] ?? TEMPLATE_RATES.utility
   const subtotal = Math.round(count * rate * 100) / 100
   const total = Math.round(subtotal * 1.15 * 100) / 100
   return { count, rate, subtotal, vat: Math.round((total - subtotal) * 100) / 100, total }

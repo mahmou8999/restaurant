@@ -15,37 +15,48 @@ class DashboardController extends Controller
         $now = now();
         $monthStart = $now->copy()->startOfMonth();
 
-        $sentThisMonth = WhatsappMessage::where('direction', 'out')
+        // Template metrics only — free-form/service replies inside the
+        // 24h window are a different thing and must not inflate these.
+        $templateCounts = WhatsappMessage::where('direction', 'out')
+            ->where('type', 'template')
             ->where('created_at', '>=', $monthStart)
-            ->count();
-        $deliveredThisMonth = WhatsappMessage::where('direction', 'out')
+            ->selectRaw('status, COUNT(*) as c')
+            ->groupBy('status')
+            ->pluck('c', 'status');
+        $deliveredThisMonth = (int) ($templateCounts['delivered'] ?? 0);
+        $readThisMonth = (int) ($templateCounts['read'] ?? 0);
+        $failedThisMonth = (int) ($templateCounts['failed'] ?? 0);
+        $pendingThisMonth = (int) ($templateCounts['sent'] ?? 0);
+        $sentThisMonth = $deliveredThisMonth + $readThisMonth + $failedThisMonth + $pendingThisMonth;
+        $freeFormThisMonth = WhatsappMessage::where('direction', 'out')
+            ->where('type', '!=', 'template')
             ->where('created_at', '>=', $monthStart)
-            ->whereIn('status', ['delivered', 'read'])
-            ->count();
-        $readThisMonth = WhatsappMessage::where('direction', 'out')
-            ->where('created_at', '>=', $monthStart)
-            ->where('status', 'read')
             ->count();
         $inboundThisMonth = WhatsappMessage::where('direction', 'in')
             ->where('created_at', '>=', $monthStart)
             ->count();
 
-        // Only template messages are actually charged by Meta (one utility
-        // conversation per template send, 0.0401 SAR + 15% VAT). Free-form
-        // text/voice replies inside the 24h customer-service window are
-        // free, so they must NOT count toward the cost. Counting every
-        // outgoing message here inflated the cost (e.g. 25 free replies
-        // showed as 1.15 SAR instead of 0).
-        $chargedThisMonth = WhatsappMessage::where('direction', 'out')
-            ->where('type', 'template')
-            ->where('created_at', '>=', $monthStart)
-            ->count();
-        $rate = (float) config('whatsapp.utility_rate', 0.0401);
+        // Meta charges DELIVERED templates only, at the template's own
+        // category rate (marketing 0.2159 / utility 0.0401 SAR + 15% VAT).
+        // Failed/pending templates and free-form 24h-window replies are
+        // not charged and must not count here.
         $vat = (float) config('whatsapp.vat_rate', 0.15);
-        $costThisMonth = round($chargedThisMonth * $rate * (1 + $vat), 2);
+        $chargedRows = WhatsappMessage::where('whatsapp_messages.direction', 'out')
+            ->where('whatsapp_messages.type', 'template')
+            ->whereIn('whatsapp_messages.status', ['delivered', 'read'])
+            ->where('whatsapp_messages.created_at', '>=', $monthStart)
+            ->leftJoin('send_batches', 'send_batches.id', '=', 'whatsapp_messages.send_batch_id')
+            ->leftJoin('message_templates', 'message_templates.id', '=', 'send_batches.template_id')
+            ->selectRaw('LOWER(COALESCE(message_templates.category, \'utility\')) as category, COUNT(*) as c')
+            ->groupBy('category')
+            ->get();
+        $chargedThisMonth = (int) $chargedRows->sum('c');
+        $costThisMonth = round($chargedRows->sum(fn ($r) => $r->c
+            * (float) config("whatsapp.{$r->category}_rate", config('whatsapp.utility_rate', 0.0401))
+            * (1 + $vat)), 2);
         $monthlyCap = (float) config('whatsapp.monthly_cap_sar', 50);
 
-        $recentBatches = SendBatch::with('template:id,name,meta_template_name')
+        $recentBatches = SendBatch::with('template:id,name,meta_template_name,category')
             ->latest()
             ->take(5)
             ->get();
@@ -57,6 +68,10 @@ class DashboardController extends Controller
             'charged_this_month' => $chargedThisMonth,
             'delivered_this_month' => $deliveredThisMonth,
             'read_this_month' => $readThisMonth,
+            'reached_this_month' => $deliveredThisMonth + $readThisMonth,
+            'failed_this_month' => $failedThisMonth,
+            'pending_this_month' => $pendingThisMonth,
+            'free_form_this_month' => $freeFormThisMonth,
             'inbound_this_month' => $inboundThisMonth,
             'cost_this_month_sar' => $costThisMonth,
             'monthly_cap_sar' => $monthlyCap,
